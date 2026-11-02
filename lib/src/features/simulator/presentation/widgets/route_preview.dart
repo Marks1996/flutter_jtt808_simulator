@@ -17,10 +17,21 @@ import 'sim_ui.dart';
 /// Uses the saved basemap preference, with a temporary offline fallback.
 /// Only display coordinates are converted; the supplied WGS84 data is immutable.
 class RoutePreview extends ConsumerStatefulWidget {
-  const RoutePreview({super.key, this.route, this.location, this.height = 270});
+  const RoutePreview({
+    super.key,
+    this.route,
+    this.location,
+    this.height = 270,
+    this.thumbnail = false,
+    this.showFooterDetails = true,
+    this.showGrid = true,
+  });
   final DriveRoute? route;
   final LocationFix? location;
   final double height;
+  final bool thumbnail;
+  final bool showFooterDetails;
+  final bool showGrid;
 
   @override
   ConsumerState<RoutePreview> createState() => _RoutePreviewState();
@@ -66,6 +77,58 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
       ...?widget.route?.points,
       if (widget.location != null) widget.location!,
     ];
+    final preview = ClipRRect(
+      borderRadius: AppBorders.input,
+      child: SizedBox(
+        height: widget.height,
+        child: points.isEmpty
+            ? ColoredBox(
+                color: context.colors.surfaceContainerLow,
+                child: Center(
+                  child: Text(
+                    tr('sim.no_coordinates'),
+                    style: context.textTheme.bodySmall,
+                  ),
+                ),
+              )
+            : online
+            ? _tiles(context, points, source)
+            : _plot(context, points),
+      ),
+    );
+    if (widget.thumbnail) return IgnorePointer(child: preview);
+
+    Widget? attribution;
+    if (widget.showFooterDetails && online && points.isNotEmpty) {
+      if (source.attributionUrl case final url?) {
+        attribution = LayoutBuilder(
+          builder: (context, constraints) => ShadButton.link(
+            height: 0,
+            expands: true,
+            padding: EdgeInsets.zero,
+            mainAxisAlignment: MainAxisAlignment.start,
+            onPressed: () => simRun(context, () async {
+              if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+                throw StateError('Unable to open attribution');
+              }
+            }),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+              child: Text(
+                tr(source.attributionKey!),
+                textAlign: TextAlign.start,
+                style: context.textTheme.bodySmall,
+              ),
+            ),
+          ),
+        );
+      } else {
+        attribution = Text(
+          settings.customAttribution,
+          style: context.textTheme.bodySmall,
+        );
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -115,83 +178,43 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
           ),
           SizedBox(height: SimSpace.sm),
         ],
-        ClipRRect(
-          borderRadius: AppBorders.input,
-          child: SizedBox(
-            height: widget.height,
-            child: points.isEmpty
-                ? ColoredBox(
-                    color: context.colors.surfaceContainerLow,
-                    child: Center(
-                      child: Text(
-                        tr('sim.no_coordinates'),
-                        style: context.textTheme.bodySmall,
-                      ),
-                    ),
-                  )
-                : online
-                ? _tiles(context, points, source)
-                : _plot(context, points),
-          ),
-        ),
-        if (online && points.isNotEmpty) ...[
-          SizedBox(height: SimSpace.sm),
-          // Keep attribution visible, rather than behind an information toggle.
-          if (source.attributionUrl case final url?)
-            ShadButton.link(
-              height: 0,
-              expands: true,
-              padding: EdgeInsets.zero,
-              mainAxisAlignment: MainAxisAlignment.start,
-              onPressed: () => simRun(context, () async {
-                if (!await launchUrl(
-                  url,
-                  mode: LaunchMode.externalApplication,
-                )) {
-                  throw StateError('Unable to open attribution');
-                }
-              }),
-              child: Text(
-                tr(source.attributionKey!),
-                style: context.textTheme.bodySmall,
-              ),
-            )
-          else
+        preview,
+        if (widget.showFooterDetails) ...[
+          if (attribution != null) ...[
+            SizedBox(height: SimSpace.sm),
+            attribution,
+          ],
+          if (widget.route?.planning case final origin?) ...[
+            SizedBox(height: SimSpace.sm),
             Text(
-              settings.customAttribution,
+              tr('sim.routing.attribution.${origin.provider.name}'),
               style: context.textTheme.bodySmall,
             ),
-        ],
-        if (widget.route?.planning case final origin?) ...[
+            if (origin.provider == RoutingProvider.osrm) const RouteDataLinks(),
+          ],
           SizedBox(height: SimSpace.sm),
           Text(
-            tr('sim.routing.attribution.${origin.provider.name}'),
-            style: context.textTheme.bodySmall,
-          ),
-          if (origin.provider == RoutingProvider.osrm) const RouteDataLinks(),
-        ],
-        SizedBox(height: SimSpace.sm),
-        Text(
-          tr('sim.map_disclaimer'),
-          style: context.textTheme.bodySmall?.copyWith(
-            color: context.colors.onSurfaceVariant,
-          ),
-        ),
-        if (_tileFailed) ...[
-          SizedBox(height: SimSpace.sm),
-          SimNotice(text: tr('sim.map_failed'), error: true),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ShadButton.outline(
-              key: const ValueKey('retry-basemap'),
-              size: ShadButtonSize.sm,
-              onPressed: () => setState(() {
-                _tileFailed = false;
-                _attempt++;
-              }),
-              child: Text(tr('sim.retry_basemap')),
+            tr('sim.map_disclaimer'),
+            style: context.textTheme.bodySmall?.copyWith(
+              color: context.colors.onSurfaceVariant,
             ),
           ),
+          if (_tileFailed) ...[
+            SizedBox(height: SimSpace.sm),
+            SimNotice(text: tr('sim.map_failed'), error: true),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ShadButton.outline(
+                key: const ValueKey('retry-basemap'),
+                size: ShadButtonSize.sm,
+                onPressed: () => setState(() {
+                  _tileFailed = false;
+                  _attempt++;
+                }),
+                child: Text(tr('sim.retry_basemap')),
+              ),
+            ),
+          ],
         ],
       ],
     );
@@ -208,27 +231,31 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
           line: context.colors.primary,
           grid: context.colors.outlineVariant.withValues(alpha: .6),
           markerBorder: context.colors.surface,
+          thumbnail: widget.thumbnail,
+          showGrid: widget.showGrid,
         ),
-        child: Align(
-          alignment: Alignment.bottomLeft,
-          child: Padding(
-            padding: EdgeInsets.all(SimSpace.ms),
-            child: Text(
-              tr(
-                'sim.plot_bounds',
-                namedArgs: {
-                  'lat':
-                      '${points.map((p) => p.latitude).reduce(math.min).toStringAsFixed(5)} … ${points.map((p) => p.latitude).reduce(math.max).toStringAsFixed(5)}',
-                  'lon':
-                      '${points.map((p) => p.longitude).reduce(math.min).toStringAsFixed(5)} … ${points.map((p) => p.longitude).reduce(math.max).toStringAsFixed(5)}',
-                },
+        child: widget.thumbnail
+            ? const SizedBox.expand()
+            : Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: EdgeInsets.all(SimSpace.ms),
+                  child: Text(
+                    tr(
+                      'sim.plot_bounds',
+                      namedArgs: {
+                        'lat':
+                            '${points.map((p) => p.latitude).reduce(math.min).toStringAsFixed(5)} … ${points.map((p) => p.latitude).reduce(math.max).toStringAsFixed(5)}',
+                        'lon':
+                            '${points.map((p) => p.longitude).reduce(math.min).toStringAsFixed(5)} … ${points.map((p) => p.longitude).reduce(math.max).toStringAsFixed(5)}',
+                      },
+                    ),
+                    style: context.textTheme.bodySmall?.copyWith(
+                      color: context.colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ),
-              style: context.textTheme.bodySmall?.copyWith(
-                color: context.colors.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
       ),
     ),
   );
@@ -260,8 +287,10 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
                 padding: EdgeInsets.all(SimSpace.xl),
                 maxZoom: 16,
               ),
-        interactionOptions: const InteractionOptions(
-          flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+        interactionOptions: InteractionOptions(
+          flags: widget.thumbnail
+              ? InteractiveFlag.none
+              : InteractiveFlag.all & ~InteractiveFlag.rotate,
         ),
       ),
       children: [
@@ -303,36 +332,45 @@ class _CoordinatePainter extends CustomPainter {
     required this.line,
     required this.grid,
     required this.markerBorder,
+    this.thumbnail = false,
+    this.showGrid = true,
   });
   final List<LocationFix> route;
   final LocationFix? location;
   final Color line, grid, markerBorder;
+  final bool thumbnail;
+  final bool showGrid;
 
   @override
   void paint(Canvas canvas, Size size) {
     final points = [...route, ?location];
     if (points.isEmpty) return;
+    final padding = thumbnail
+        ? EdgeInsets.all(SimSpace.md)
+        : const EdgeInsets.fromLTRB(28, 24, 28, 68);
     final area = Rect.fromLTWH(
-      28,
-      24,
-      math.max(1, size.width - 56),
-      math.max(1, size.height - 92),
+      padding.left,
+      padding.top,
+      math.max(1, size.width - padding.horizontal),
+      math.max(1, size.height - padding.vertical),
     );
-    final gridPaint = Paint()
-      ..color = grid
-      ..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final fraction = i / 4;
-      canvas.drawLine(
-        Offset(area.left + area.width * fraction, area.top),
-        Offset(area.left + area.width * fraction, area.bottom),
-        gridPaint,
-      );
-      canvas.drawLine(
-        Offset(area.left, area.top + area.height * fraction),
-        Offset(area.right, area.top + area.height * fraction),
-        gridPaint,
-      );
+    if (!thumbnail && showGrid) {
+      final gridPaint = Paint()
+        ..color = grid
+        ..strokeWidth = 1;
+      for (var i = 0; i <= 4; i++) {
+        final fraction = i / 4;
+        canvas.drawLine(
+          Offset(area.left + area.width * fraction, area.top),
+          Offset(area.left + area.width * fraction, area.bottom),
+          gridPaint,
+        );
+        canvas.drawLine(
+          Offset(area.left, area.top + area.height * fraction),
+          Offset(area.right, area.top + area.height * fraction),
+          gridPaint,
+        );
+      }
     }
     final midLat =
         points.map((p) => p.latitude).reduce((a, b) => a + b) / points.length;
@@ -377,5 +415,7 @@ class _CoordinatePainter extends CustomPainter {
       oldDelegate.route != route ||
       oldDelegate.location != location ||
       oldDelegate.line != line ||
-      oldDelegate.grid != grid;
+      oldDelegate.grid != grid ||
+      oldDelegate.thumbnail != thumbnail ||
+      oldDelegate.showGrid != showGrid;
 }

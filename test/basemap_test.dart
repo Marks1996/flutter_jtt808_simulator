@@ -343,7 +343,7 @@ void main() {
       },
     );
 
-    test('validates templates and mandatory custom source attribution', () {
+    test('validates templates without requiring custom source attribution', () {
       expect(BasemapSettings.validateUrl(_url), isNull);
       expect(
         BasemapSettings.validateUrl(
@@ -367,13 +367,13 @@ void main() {
           reason: url,
         );
       }
-      expect(
-        const BasemapSettings(
-          provider: BasemapProvider.custom,
-          customUrl: _url,
-        ).validationKey,
-        'basemap_attribution_required',
+      const custom = BasemapSettings(
+        provider: BasemapProvider.custom,
+        customUrl: _url,
       );
+      expect(custom.validationKey, isNull);
+      expect(custom.configurationKey, isNull);
+      expect(BasemapSettings.fromJson(custom.toJson()), custom);
     });
 
     test(
@@ -383,7 +383,6 @@ void main() {
         for (final invalid in [
           {...json, 'provider': 'unknown'},
           {...json, 'customCoordinates': 'bd09'},
-          {...json, 'provider': 'custom', 'customUrl': _url},
           {...json, 'provider': 'baidu', 'baiduUrl': 'http://bad/{z}/{x}/{y}'},
         ]) {
           expect(

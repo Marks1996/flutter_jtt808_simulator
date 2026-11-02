@@ -8,8 +8,9 @@ import '../utils/platform_info.dart';
 class DesktopWindowService {
   DesktopWindowService._();
   static final instance = DesktopWindowService._();
-  static const minimumSize = Size(1100, 720);
-  static const initialSize = minimumSize;
+  // Allow phone-sized responsive previews in debug builds only.
+  static const minimumSize = kDebugMode ? Size(320, 480) : Size(1100, 720);
+  static const initialSize = Size(1100, 720);
 
   static bool get isSupported => !kIsWeb && PlatformInfo.isDesktop;
 

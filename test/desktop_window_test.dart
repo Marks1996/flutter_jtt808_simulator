@@ -150,8 +150,8 @@ void main() {
     final minimum =
         driver.calls.firstWhere((c) => c.method == 'setMinimumSize').arguments
             as Map;
-    expect(minimum['width'], 1100);
-    expect(minimum['height'], 720);
+    expect(minimum['width'], 320);
+    expect(minimum['height'], 480);
     final initial =
         driver.calls
                 .firstWhere(
@@ -161,9 +161,9 @@ void main() {
                 )
                 .arguments
             as Map;
-    expect(initial['width'], minimum['width']);
-    expect(initial['height'], minimum['height']);
-    expect(DesktopWindowService.initialSize, DesktopWindowService.minimumSize);
+    expect(initial['width'], 1100);
+    expect(initial['height'], 720);
+    expect(DesktopWindowService.initialSize, const Size(1100, 720));
     expect(driver.calls.any((c) => c.method == 'show'), isFalse);
     await DesktopWindowService.instance.show();
     expect(driver.calls.last.method, 'focus');
@@ -184,7 +184,7 @@ void main() {
   });
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
-    test('${platform.name} enforces a desktop-sized minimum window', () async {
+    test('${platform.name} allows phone-sized debug windows', () async {
       debugDefaultTargetPlatformOverride = platform;
       await DesktopWindowService.instance.initialize();
       final minimum =
@@ -192,8 +192,8 @@ void main() {
                   .firstWhere((call) => call.method == 'setMinimumSize')
                   .arguments
               as Map;
-      expect(minimum['width'], 1100);
-      expect(minimum['height'], 720);
+      expect(minimum['width'], 320);
+      expect(minimum['height'], 480);
       final initial =
           driver.calls
                   .firstWhere(
@@ -203,8 +203,8 @@ void main() {
                   )
                   .arguments
               as Map;
-      expect(initial['width'], minimum['width']);
-      expect(initial['height'], minimum['height']);
+      expect(initial['width'], 1100);
+      expect(initial['height'], 720);
     });
   }
 

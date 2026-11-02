@@ -22,9 +22,6 @@ class _BasemapSettingsFormState extends State<BasemapSettingsForm> {
   late final _amapKey = TextEditingController(text: _draft.amapKey);
   late final _baiduKey = TextEditingController(text: _draft.baiduKey);
   late final _url = TextEditingController(text: _draft.tileTemplate);
-  late final _attribution = TextEditingController(
-    text: _draft.customAttribution,
-  );
   RequestState<void> _save = const RequestInitial();
 
   BasemapSettings get _value => _draft.copyWith(
@@ -41,7 +38,6 @@ class _BasemapSettingsFormState extends State<BasemapSettingsForm> {
     customUrl: _draft.provider == BasemapProvider.custom
         ? _url.text.trim()
         : null,
-    customAttribution: _attribution.text.trim(),
   );
 
   @override
@@ -54,7 +50,6 @@ class _BasemapSettingsFormState extends State<BasemapSettingsForm> {
       _amapKey.text = current.amapKey;
       _baiduKey.text = current.baiduKey;
       _tiandituKey.text = current.tiandituKey;
-      _attribution.text = current.customAttribution;
     }
   }
 
@@ -64,7 +59,6 @@ class _BasemapSettingsFormState extends State<BasemapSettingsForm> {
     _amapKey.dispose();
     _baiduKey.dispose();
     _url.dispose();
-    _attribution.dispose();
     super.dispose();
   }
 
@@ -161,9 +155,9 @@ class _BasemapSettingsFormState extends State<BasemapSettingsForm> {
                 _draft = _value.copyWith(
                   provider: BasemapProvider.custom,
                   customCoordinates: BasemapCoordinates.wgs84,
+                  customAttribution: BasemapSettings.publicImageryAttribution,
                 );
                 _url.text = BasemapSettings.publicImageryUrl;
-                _attribution.text = BasemapSettings.publicImageryAttribution;
                 _save = const RequestInitial();
               }),
               child: Text(tr('sim.keyless.imagery_preset')),
@@ -326,26 +320,7 @@ class _BasemapSettingsFormState extends State<BasemapSettingsForm> {
                     },
                   ),
             ),
-            SizedBox(height: SimSpace.md),
-            ShadInputFormField(
-              key: const PageStorageKey('basemap-custom-attribution'),
-              controller: _attribution,
-              enabled: !_save.isLoading,
-              label: Text(tr('sim.basemap_attribution')),
-              onChanged: (_) => setState(() {}),
-              validator: (value) =>
-                  _url.text.trim().isNotEmpty && value.trim().isEmpty
-                  ? tr('sim.errors.basemap_attribution_required')
-                  : null,
-            ),
           ],
-          SizedBox(height: SimSpace.md),
-          Text(
-            tr('sim.basemap_network_hint'),
-            style: context.textTheme.bodySmall?.copyWith(
-              color: context.colors.onSurfaceVariant,
-            ),
-          ),
           if (_draft.provider == BasemapProvider.amap ||
               _draft.provider == BasemapProvider.baidu) ...[
             SizedBox(height: SimSpace.ms),

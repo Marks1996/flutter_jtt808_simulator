@@ -110,7 +110,6 @@ void main() {
       const settings = RoutePlanningSettings(
         provider: RoutingProvider.amap,
         amapKey: 'test-key',
-        amapAuthorized: true,
         osrmUrl: 'https://routing.example.com/osrm',
       );
       final saved = migrated.copyWith(routing: settings, theme: 'dark');
@@ -120,6 +119,12 @@ void main() {
         ).routing,
         settings,
       );
+      final legacySettings = RoutePlanningSettings.fromJson({
+        ...settings.toJson(),
+        'amapAuthorized': true,
+      });
+      expect(legacySettings, settings);
+      expect(legacySettings.toJson().containsKey('amapAuthorized'), isFalse);
       expect(
         settings.copyWith(provider: RoutingProvider.osrm).amapKey,
         'test-key',
@@ -178,10 +183,7 @@ void main() {
       final planner = HttpRoutePlanner(dio);
       for (final settings in [
         const RoutePlanningSettings(),
-        const RoutePlanningSettings(
-          amapKey: 'saved-key',
-          amapAuthorized: true,
-        ).copyWith(amapKey: ''),
+        const RoutePlanningSettings(amapKey: 'saved-key').copyWith(amapKey: ''),
         _osrmSettings.copyWith(osrmUrl: ''),
       ]) {
         expect(settings.validationKey, isNull);
@@ -356,7 +358,6 @@ void main() {
         settings: const RoutePlanningSettings(
           provider: RoutingProvider.amap,
           amapKey: 'test-key',
-          amapAuthorized: true,
         ),
         waypoints: [
           _stops.first,
@@ -472,7 +473,6 @@ void main() {
             provider: sample.provider,
             osrmUrl: RoutePlanningSettings.publicDemoUrl,
             amapKey: 'test-key',
-            amapAuthorized: true,
           ),
           waypoints: _stops,
           cancellation: RoutePlanningCancellation(),
@@ -487,30 +487,28 @@ void main() {
     );
   }
 
-  test('Amap requests require explicit permission confirmation', () async {
-    final adapter = _Adapter({});
-    final dio = Dio()..httpClientAdapter = adapter;
-    addTearDown(dio.close);
-    const settings = RoutePlanningSettings(
-      provider: RoutingProvider.amap,
-      amapKey: 'test-key',
-    );
-    expect(settings.validationKey, isNull);
-    expect(settings.planningValidationKey, 'routing_amap_authorization');
-    final result = await HttpRoutePlanner(dio).plan(
-      settings: settings,
-      waypoints: _stops,
-      cancellation: RoutePlanningCancellation(),
-    );
-    expect(
-      result
-          .swap()
-          .getOrElse((_) => throw StateError('Expected failure'))
-          .message,
-      'routing_amap_authorization',
-    );
-    expect(adapter.request, isNull);
-  });
+  test(
+    'Amap planning requires a Key, without a UI license confirmation',
+    () async {
+      final adapter = _Adapter({});
+      final dio = Dio()..httpClientAdapter = adapter;
+      addTearDown(dio.close);
+      const settings = RoutePlanningSettings(
+        provider: RoutingProvider.amap,
+        amapKey: 'test-key',
+      );
+      expect(settings.validationKey, isNull);
+      expect(settings.planningValidationKey, isNull);
+      final result = await HttpRoutePlanner(dio).plan(
+        settings: settings,
+        waypoints: _stops,
+        cancellation: RoutePlanningCancellation(),
+      );
+      expect(result.isLeft(), isTrue);
+      expect(adapter.requests, 1);
+      expect(adapter.request?.uri.host, 'restapi.amap.com');
+    },
+  );
 
   test(
     'OSRM HTTP 400 no-segment errors are recoverable routing errors',
@@ -626,7 +624,6 @@ void main() {
         settings: _osrmSettings.copyWith(
           osrmUrl: '${RoutePlanningSettings.fossgisDemoUrl}/',
           amapKey: 'retained-private-amap-key',
-          amapAuthorized: true,
         ),
         waypoints: _stops,
         cancellation: RoutePlanningCancellation(),

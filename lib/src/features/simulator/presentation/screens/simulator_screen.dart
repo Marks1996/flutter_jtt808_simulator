@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,8 +10,9 @@ import '../providers/simulator_provider.dart';
 import '../widgets/sim_ui.dart';
 import 'console_page.dart';
 import 'protocol_logs_page.dart';
-import 'routes_tasks_page.dart';
+import 'routes_page.dart';
 import 'settings_page.dart';
+import 'tasks_page.dart';
 import 'terminals_page.dart';
 
 /// One navigation frame and one work surface. Content is sized by its records,
@@ -27,7 +29,8 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
   static const _nav = [
     ('console', 'assets/icons/navigation/board_24_color.svg'),
     ('terminals', 'assets/icons/navigation/phone_laptop_24_color.svg'),
-    ('routes_tasks', 'assets/icons/navigation/location_ripple_24_color.svg'),
+    ('routes', 'assets/icons/navigation/location_ripple_24_color.svg'),
+    ('tasks', 'assets/icons/navigation/clipboard_task_24_color.svg'),
     ('protocol_logs', 'assets/icons/navigation/code_block_24_color.svg'),
     (
       'settings',
@@ -45,7 +48,9 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
         : c.terminals.firstOrNull?.id;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final desktop = DesktopWindowService.isSupported;
+        // Debug desktop windows preview the same width-based layouts as mobile.
+        // Keep native window support separate from the navigation layout.
+        final desktop = DesktopWindowService.isSupported && !kDebugMode;
         final navigation = desktop || constraints.maxWidth >= 640;
         final rail = !desktop && constraints.maxWidth < 960;
         final content = Column(
@@ -84,7 +89,7 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
         );
         return Scaffold(
           backgroundColor: context.colors.surface,
-          appBar: navigation || DesktopWindowService.isSupported
+          appBar: navigation
               ? null
               : AppBar(
                   centerTitle: false,
@@ -105,10 +110,37 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
                         child: Text(
                           tr('sim.app_name'),
                           style: context.textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
                   ),
+                  actions: [
+                    Padding(
+                      padding: EdgeInsets.only(right: SimSpace.ms),
+                      child: Semantics(
+                        label: tr('sim.settings'),
+                        selected: _page == 5,
+                        child: ShadButton.ghost(
+                          key: const ValueKey('nav-settings'),
+                          width: SimStyle.touchHeight,
+                          height: SimStyle.touchHeight,
+                          padding: EdgeInsets.zero,
+                          backgroundColor: _page == 5
+                              ? context.colors.surfaceContainerHigh
+                              : null,
+                          onPressed: () => _navigate(5),
+                          child: SvgPicture.asset(
+                            _nav[5].$2,
+                            width: 22,
+                            height: 22,
+                            excludeFromSemantics: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
           body: navigation
               ? Row(
@@ -137,7 +169,7 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
         height: 60,
         child: Row(
           children: [
-            for (var i = 0; i < _nav.length; i++)
+            for (var i = 0; i < _nav.length - 1; i++)
               Expanded(
                 child: Semantics(
                   selected: _page == i,
@@ -274,21 +306,30 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(height: SimSpace.ms),
-                // Frequent inspection first, configuration second.
-                item(0),
-                item(3),
-                if (!collapsed)
-                  group('configuration')
-                else
-                  SizedBox(height: SimSpace.lg),
-                item(1),
-                item(2),
-                if (!collapsed)
-                  group('settings')
-                else
-                  SizedBox(height: SimSpace.lg),
-                item(4),
-                const Spacer(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Frequent inspection first, configuration second.
+                        item(0),
+                        item(4),
+                        if (!collapsed)
+                          group('configuration')
+                        else
+                          SizedBox(height: SimSpace.lg),
+                        item(1),
+                        item(2),
+                        item(3),
+                        if (!collapsed)
+                          group('settings')
+                        else
+                          SizedBox(height: SimSpace.lg),
+                        item(5),
+                      ],
+                    ),
+                  ),
+                ),
                 ValueListenableBuilder(
                   valueListenable: debugWindowStyle,
                   builder: (context, value, child) =>
@@ -416,8 +457,13 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
           _page = 0;
         }),
       ),
-      2 => RoutesTasksPage(controller: c),
-      3 => ProtocolLogsPage(
+      2 => RoutesPage(controller: c),
+      3 => TasksPage(
+        controller: c,
+        onOpenRoutes: () => _navigate(2),
+        onOpenTerminals: () => _navigate(1),
+      ),
+      4 => ProtocolLogsPage(
         controller: c,
         terminalId: terminalId,
         onTerminalChanged: select,

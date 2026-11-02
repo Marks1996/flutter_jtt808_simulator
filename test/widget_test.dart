@@ -47,7 +47,7 @@ void main() {
       addTearDown(driver.uninstall);
       final desktop = DesktopWindowService.isSupported;
       tester.view.physicalSize = desktop
-          ? DesktopWindowService.minimumSize
+          ? const Size(1100, 720)
           : const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -97,19 +97,21 @@ void main() {
           findsNothing,
         );
         expect(find.byKey(const ValueKey('sim-navigation-rail')), findsNothing);
-        // The platform selects desktop navigation even if Flutter is given a
-        // size below the native window minimum, e.g. during a resize callback.
+        // Debug desktop windows preview the compact navigation at this width.
         tester.view.physicalSize = const Size(900, 720);
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('sim-labeled-navigation')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('sim-bottom-navigation')),
           findsNothing,
         );
-        expect(find.byKey(const ValueKey('sim-navigation-rail')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('sim-navigation-rail')),
+          findsOneWidget,
+        );
       } else {
         expect(
           find.byKey(const ValueKey('sim-bottom-navigation')),

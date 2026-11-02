@@ -18,14 +18,12 @@ class _RoutingSettingsFormState extends State<RoutingSettingsForm> {
   late RoutingProvider _provider = _saved.provider;
   late final _url = TextEditingController(text: _saved.osrmUrl);
   late final _key = TextEditingController(text: _saved.amapKey);
-  late bool _authorized = _saved.amapAuthorized;
   RequestState<void> _save = const RequestInitial();
 
   RoutePlanningSettings get _value => RoutePlanningSettings(
     provider: _provider,
     osrmUrl: _url.text.trim(),
     amapKey: _key.text.trim(),
-    amapAuthorized: _authorized,
   );
 
   @override
@@ -35,7 +33,6 @@ class _RoutingSettingsFormState extends State<RoutingSettingsForm> {
     if (value != _saved) {
       _saved = value;
       _provider = value.provider;
-      _authorized = value.amapAuthorized;
       _url.text = value.osrmUrl;
       _key.text = value.amapKey;
     }
@@ -221,18 +218,6 @@ class _RoutingSettingsFormState extends State<RoutingSettingsForm> {
                 }
               }),
               child: Text(tr('sim.routing.apply_key')),
-            ),
-            Text(
-              tr('sim.routing.amap_warning'),
-              style: context.textTheme.bodySmall,
-            ),
-            SizedBox(height: SimSpace.md),
-            ShadCheckbox(
-              key: const ValueKey('routing-amap-authorized'),
-              value: _authorized,
-              enabled: !_save.isLoading,
-              onChanged: (value) => setState(() => _authorized = value),
-              label: Text(tr('sim.routing.amap_authorized')),
             ),
           ],
           SizedBox(height: SimSpace.md),

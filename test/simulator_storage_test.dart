@@ -70,10 +70,7 @@ void main() {
         const BasemapSettings(tiandituKey: 'test-own-key'),
       );
       await controller.setRouting(
-        const RoutePlanningSettings(
-          amapKey: 'test-own-key',
-          amapAuthorized: true,
-        ),
+        const RoutePlanningSettings(amapKey: 'test-own-key'),
       );
       await controller.setBasemap(
         controller.workspace.basemap.copyWith(tiandituKey: ''),

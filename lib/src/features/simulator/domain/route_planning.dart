@@ -11,7 +11,6 @@ class RoutePlanningSettings extends Equatable {
     this.provider = RoutingProvider.amap,
     this.osrmUrl = '',
     this.amapKey = '',
-    this.amapAuthorized = false,
   });
 
   static const publicDemoUrl = 'https://router.project-osrm.org';
@@ -26,8 +25,6 @@ class RoutePlanningSettings extends Equatable {
     'router.project-osrm.org',
     'routing.openstreetmap.de',
   ].contains(Uri.tryParse(url)?.host.toLowerCase());
-  final bool amapAuthorized;
-
   final RoutingProvider provider;
   final String osrmUrl, amapKey;
 
@@ -64,8 +61,6 @@ class RoutePlanningSettings extends Equatable {
       switch (provider) {
         RoutingProvider.osrm when osrmUrl.isEmpty => 'routing_url',
         RoutingProvider.amap when amapKey.isEmpty => 'routing_key',
-        RoutingProvider.amap when !amapAuthorized =>
-          'routing_amap_authorization',
         _ => null,
       };
 
@@ -73,19 +68,16 @@ class RoutePlanningSettings extends Equatable {
     RoutingProvider? provider,
     String? osrmUrl,
     String? amapKey,
-    bool? amapAuthorized,
   }) => RoutePlanningSettings(
     provider: provider ?? this.provider,
     osrmUrl: osrmUrl ?? this.osrmUrl,
     amapKey: amapKey ?? this.amapKey,
-    amapAuthorized: amapAuthorized ?? this.amapAuthorized,
   );
 
   Map<String, Object?> toJson() => {
     'provider': provider.name,
     'osrmUrl': osrmUrl,
     'amapKey': amapKey,
-    'amapAuthorized': amapAuthorized,
   };
 
   factory RoutePlanningSettings.fromJson(Map<String, Object?> json) {
@@ -97,14 +89,13 @@ class RoutePlanningSettings extends Equatable {
       provider: provider,
       osrmUrl: json['osrmUrl'] as String? ?? '',
       amapKey: json['amapKey'] as String? ?? '',
-      amapAuthorized: json['amapAuthorized'] as bool? ?? false,
     );
     if (settings.validationKey case final key?) throw FormatException(key);
     return settings;
   }
 
   @override
-  List<Object?> get props => [provider, osrmUrl, amapKey, amapAuthorized];
+  List<Object?> get props => [provider, osrmUrl, amapKey];
 }
 
 /// WGS84 throughout the domain. Display/API coordinate conversion is in data.

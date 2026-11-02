@@ -21,12 +21,16 @@ class RoutePlanningMap extends ConsumerStatefulWidget {
     this.geometry = const [],
     this.enabled = true,
     this.canPick = true,
+    this.height,
+    this.toolbar,
   });
   final List<RouteWaypoint> waypoints, geometry;
   final ValueChanged<RouteWaypoint> onPicked;
   final ValueChanged<int> onSelected;
   final int? selected;
   final bool enabled, canPick;
+  final double? height;
+  final Widget? toolbar;
 
   @override
   ConsumerState<RoutePlanningMap> createState() => _RoutePlanningMapState();
@@ -75,6 +79,16 @@ class _RoutePlanningMapState extends ConsumerState<RoutePlanningMap> {
     );
     final points = widget.waypoints.map(project).toList();
     final attempt = _attempt;
+    final fitPadding = widget.toolbar == null
+        ? EdgeInsets.all(SimSpace.xl * 3)
+        : EdgeInsets.fromLTRB(
+            SimSpace.xl * 2,
+            MediaQuery.sizeOf(context).width < 600
+                ? SimSpace.xl * 8
+                : SimSpace.xl * 5,
+            SimSpace.xl * 2,
+            SimSpace.xl * 2,
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -88,7 +102,9 @@ class _RoutePlanningMapState extends ConsumerState<RoutePlanningMap> {
         ClipRRect(
           borderRadius: AppBorders.input,
           child: SizedBox(
-            height: MediaQuery.sizeOf(context).width < 600 ? 280 : 340,
+            height:
+                widget.height ??
+                (MediaQuery.sizeOf(context).width < 600 ? 280 : 340),
             child: FlutterMap(
               key: ValueKey(('route-planning-map', source.settings, attempt)),
               options: MapOptions(
@@ -103,7 +119,7 @@ class _RoutePlanningMapState extends ConsumerState<RoutePlanningMap> {
                     ? null
                     : CameraFit.bounds(
                         bounds: LatLngBounds.fromPoints(points),
-                        padding: EdgeInsets.all(SimSpace.xl * 3),
+                        padding: fitPadding,
                         maxZoom: 15,
                       ),
                 interactionOptions: const InteractionOptions(
@@ -165,8 +181,18 @@ class _RoutePlanningMapState extends ConsumerState<RoutePlanningMap> {
                       ),
                   ],
                 ),
+                if (widget.toolbar case final toolbar?)
+                  Align(
+                    alignment: Alignment.topLeft,
+                    child: Padding(
+                      padding: EdgeInsets.all(SimSpace.ms),
+                      child: toolbar,
+                    ),
+                  ),
                 Align(
-                  alignment: Alignment.topRight,
+                  alignment: widget.toolbar == null
+                      ? Alignment.topRight
+                      : Alignment.bottomRight,
                   child: Padding(
                     padding: EdgeInsets.all(SimSpace.ms),
                     child: Builder(
@@ -186,7 +212,7 @@ class _RoutePlanningMapState extends ConsumerState<RoutePlanningMap> {
                                   map.fitCamera(
                                     CameraFit.bounds(
                                       bounds: LatLngBounds.fromPoints(points),
-                                      padding: EdgeInsets.all(SimSpace.xl * 3),
+                                      padding: fitPadding,
                                       maxZoom: 16,
                                     ),
                                   );

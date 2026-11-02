@@ -88,8 +88,6 @@ String simError(Object error) {
     'basemap_key_required',
     'invalid_basemap',
     'invalid_basemap_url',
-    'basemap_attribution_required',
-    'routing_amap_authorization',
     'routing_rate',
     'routing_settings',
     'routing_url',

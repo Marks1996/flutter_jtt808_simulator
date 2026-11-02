@@ -253,7 +253,13 @@ class ConsolePage extends StatelessWidget {
     DriveRoute? route,
   ) {
     final fix = runtime.location;
-    final preview = RoutePreview(route: route, location: fix, height: 160);
+    final preview = RoutePreview(
+      route: route,
+      location: fix,
+      height: 160,
+      showFooterDetails: false,
+      showGrid: false,
+    );
     return SimPanel(
       title: tr('sim.current_position'),
       child: Column(
@@ -343,8 +349,8 @@ class ConsolePage extends StatelessWidget {
                 ),
                 SizedBox(height: SimSpace.ms),
                 SimButton(
-                  label: tr('sim.manage_routes_tasks'),
-                  onPressed: () => onNavigate(2),
+                  label: tr('sim.manage_tasks'),
+                  onPressed: () => onNavigate(3),
                 ),
               ],
             )
@@ -400,7 +406,7 @@ class ConsolePage extends StatelessWidget {
   Widget _logs(BuildContext context, List<ProtocolLog> logs) => SimPanel(
     title: tr('sim.latest_logs'),
     trailing: SimTextButton(
-      onPressed: () => onNavigate(3),
+      onPressed: () => onNavigate(4),
       child: Text(tr('sim.view_all')),
     ),
     child: logs.isEmpty

@@ -382,35 +382,19 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
     },
   );
 
-  Widget _csvLayout(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final editor = _csvEditor(context);
-      final route = _preview;
-      if (route == null) return editor;
-      final preview = RoutePreview(
-        route: route,
-        height: constraints.maxWidth >= 800 ? 340 : 160,
-      );
-      if (constraints.maxWidth >= 800) {
-        return Row(
-          key: const ValueKey('route-csv-split'),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 5, child: editor),
-            SizedBox(width: SimSpace.xl),
-            Expanded(flex: 7, child: preview),
-          ],
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          editor,
-          SizedBox(height: SimSpace.md),
-          preview,
-        ],
-      );
-    },
+  Widget _csvLayout(BuildContext context) => Column(
+    key: const ValueKey('route-csv-stacked'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _csvEditor(context),
+      if (_preview case final route?) ...[
+        SizedBox(height: SimSpace.md),
+        RoutePreview(
+          route: route,
+          height: MediaQuery.sizeOf(context).width >= 600 ? 300 : 200,
+        ),
+      ],
+    ],
   );
 
   Widget _csvEditor(BuildContext context) => Column(

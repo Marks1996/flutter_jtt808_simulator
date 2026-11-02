@@ -44,7 +44,6 @@ class TaskControls extends StatelessWidget {
         if (phase == TaskPhase.running)
           SimButton(
             label: tr('sim.pause_task'),
-            icon: Icons.pause,
             onPressed: () => controller.pauseTask(task.id),
           )
         else
@@ -52,7 +51,6 @@ class TaskControls extends StatelessWidget {
             label: tr(
               phase == TaskPhase.paused ? 'sim.resume_task' : 'sim.start_task',
             ),
-            icon: Icons.play_arrow,
             primary: true,
             onPressed: () =>
                 simRun(context, () => controller.startTask(task.id)),
@@ -60,13 +58,11 @@ class TaskControls extends StatelessWidget {
         if (phase == TaskPhase.running && !runtime.busy)
           SimButton(
             label: tr('sim.reconnect'),
-            icon: Icons.refresh,
             onPressed: () =>
                 simRun(context, () => controller.connect(task.terminalId)),
           ),
         SimButton(
           label: tr('sim.stop_task'),
-          icon: Icons.stop_outlined,
           onPressed: phase == TaskPhase.running || phase == TaskPhase.paused
               ? () => controller.stopTask(task.id)
               : null,

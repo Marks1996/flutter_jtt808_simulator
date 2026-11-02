@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,11 +29,13 @@ class RoutePlanningPanel extends ConsumerStatefulWidget {
 
 class _RoutePlanningPanelState extends ConsumerState<RoutePlanningPanel> {
   final _coordinate = TextEditingController();
+  final _pointsPopover = ShadPopoverController();
   int? _selected;
   String? _coordinateError;
 
   @override
   void dispose() {
+    _pointsPopover.dispose();
     _coordinate.dispose();
     super.dispose();
   }
@@ -72,31 +76,14 @@ class _RoutePlanningPanelState extends ConsumerState<RoutePlanningPanel> {
     _pick(RouteWaypoint(values[0]!, values[1]!));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final settings = ref.watch(
-      simulatorProvider.select((c) => c.workspace.routing),
-    );
+  Widget _waypointControls(BuildContext context) {
     final draft = widget.draft;
     final points = draft.waypoints;
-    final result = switch (draft.state) {
-      RequestSuccess(:final data) => data,
-      _ => null,
-    };
-    final controls = Column(
+    return Column(
       key: const ValueKey('route-planning-controls'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          tr(
-            _selected == null
-                ? 'sim.routing.add_hint'
-                : 'sim.routing.replace_hint',
-            namedArgs: {'number': '${(_selected ?? 0) + 1}'},
-          ),
-          style: context.textTheme.bodySmall,
-        ),
-        SizedBox(height: SimSpace.ms),
         SimField(
           key: const ValueKey('route-waypoint-coordinate'),
           label: tr('sim.routing.coordinate'),
@@ -229,139 +216,338 @@ class _RoutePlanningPanelState extends ConsumerState<RoutePlanningPanel> {
               ],
             ),
         ],
-        SizedBox(height: SimSpace.md),
-        SimField(
-          key: const ValueKey('route-planned-speed'),
-          label: tr('sim.routing.speed'),
-          controller: widget.speed,
-          enabled: widget.enabled,
-          keyboardType: TextInputType.number,
-          validator: (text) {
-            final value = double.tryParse(text ?? '');
-            return value == null || !value.isFinite || value < 1 || value > 200
-                ? tr('sim.errors.route_csv_invalid')
-                : null;
-          },
-          onChanged: (_) => widget.onSpeedChanged(),
-        ),
-        SizedBox(height: SimSpace.md),
-        Text(
-          tr(
-            'sim.routing.selected_provider',
-            namedArgs: {
-              'provider': tr('sim.routing.provider.${settings.provider.name}'),
-            },
-          ),
-          style: context.textTheme.labelMedium,
-        ),
-        SizedBox(height: SimSpace.sm),
-        Text(
-          tr('sim.routing.request_hint'),
-          style: context.textTheme.bodySmall?.copyWith(
-            color: context.colors.onSurfaceVariant,
-          ),
-        ),
-        if (settings.usesPublicOsrm) ...[
-          SizedBox(height: SimSpace.ms),
-          Text(
-            tr('sim.routing.demo_warning'),
-            style: context.textTheme.bodySmall,
-          ),
-        ],
-        if (settings.planningValidationKey case final key?) ...[
-          SizedBox(height: SimSpace.ms),
-          SimNotice(text: tr('sim.errors.$key'), error: true),
-        ],
-        if (draft.state case RequestFailure(:final failure)) ...[
-          SizedBox(height: SimSpace.md),
-          SimNotice(text: tr('sim.errors.${failure.message}'), error: true),
-        ],
-        SizedBox(height: SimSpace.md),
-        Wrap(
-          spacing: SimSpace.ms,
-          runSpacing: SimSpace.ms,
-          children: [
-            ShadButton(
-              key: const ValueKey('plan-route'),
-              enabled:
-                  widget.enabled &&
-                  !draft.state.isLoading &&
-                  points.length >= 2 &&
-                  settings.planningValidationKey == null,
-              onPressed: () => draft.plan(settings),
-              child: Text(
-                tr(
-                  draft.state.isLoading
-                      ? 'sim.routing.loading'
-                      : 'sim.routing.plan',
-                ),
-              ),
-            ),
-            if (draft.state.isLoading)
-              ShadButton.outline(
-                onPressed: draft.invalidate,
-                child: Text(tr('sim.routing.cancel')),
-              ),
-          ],
-        ),
-        if (result != null) ...[
-          SizedBox(height: SimSpace.md),
-          Text(
-            tr(
-              'sim.routing.ready',
-              namedArgs: {'points': '${result.points.length}'},
-            ),
-            style: context.textTheme.bodySmall,
-          ),
-          Text(
-            tr('sim.routing.attribution.${result.origin.provider.name}'),
-            style: context.textTheme.bodySmall,
-          ),
-          if (result.origin.provider == RoutingProvider.osrm)
-            const RouteDataLinks(),
-        ],
       ],
     );
-    final map = Column(
-      key: const ValueKey('route-planning-map-pane'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(tr('sim.routing.pick_help'), style: context.textTheme.bodySmall),
-        SizedBox(height: SimSpace.md),
-        RoutePlanningMap(
-          waypoints: points,
-          selected: _selected,
-          geometry: result?.points ?? const [],
-          enabled: widget.enabled,
-          // At capacity, block adding a point, not selecting existing markers.
-          canPick:
-              _selected != null ||
-              points.length < RoutePlanMetadata.maxWaypoints,
-          onSelected: _select,
-          onPicked: _pick,
-        ),
-      ],
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(
+      simulatorProvider.select((c) => c.workspace.routing),
     );
+    final draft = widget.draft;
+    final points = draft.waypoints;
+    final result = switch (draft.state) {
+      RequestSuccess(:final data) => data,
+      _ => null,
+    };
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth >= 800) {
-          return Row(
-            key: const ValueKey('route-planning-split'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 5, child: controls),
-              SizedBox(width: SimSpace.xl),
-              Expanded(flex: 7, child: map),
-            ],
-          );
-        }
+        final viewport = MediaQuery.sizeOf(context);
+        final mobile = viewport.width < 600;
+        final targetHeight = mobile ? 360.0 : 440.0;
+        final buttonMinHeight = mobile
+            ? SimStyle.touchHeight
+            : SimStyle.controlHeight;
+        final speedWidth = mobile
+            ? 88 * MediaQuery.textScalerOf(context).scale(1)
+            : 88.0;
+        final double mapHeight = math.min(
+          targetHeight,
+          math.max(320, viewport.height * .6),
+        );
+        final double toolbarWidth = math.min(
+          560,
+          math.max(1, constraints.maxWidth - SimSpace.ms * 2),
+        );
+        final double toolbarContentWidth = math.max(
+          1,
+          toolbarWidth - SimSpace.ms * 2,
+        );
+        final double popoverWidth = math.min(360, constraints.maxWidth);
+        final double popoverHeight = mapHeight * .65;
+        final double buttonTextWidth = math.max(
+          1,
+          toolbarContentWidth - SimSpace.ms * 2,
+        );
+        final toolbar = SizedBox(
+          key: const ValueKey('route-planning-toolbar'),
+          width: toolbarWidth,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.colors.surfaceContainerLow,
+              borderRadius: AppBorders.input,
+              border: Border.all(color: context.colors.outlineVariant),
+            ),
+            child: Padding(
+              padding: EdgeInsets.all(SimSpace.ms),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(
+                    spacing: SimSpace.ms,
+                    runSpacing: SimSpace.ms,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children:
+                        [
+                              SizedBox(
+                                width: speedWidth,
+                                child: SimField(
+                                  key: const ValueKey('route-planned-speed'),
+                                  label: tr('sim.routing.speed'),
+                                  controller: widget.speed,
+                                  enabled: widget.enabled,
+                                  compact: true,
+                                  suffix: Text(
+                                    'km/h',
+                                    style: context.textTheme.labelSmall,
+                                  ),
+                                  keyboardType: TextInputType.number,
+                                  validator: (text) {
+                                    final value = double.tryParse(text ?? '');
+                                    return value == null ||
+                                            !value.isFinite ||
+                                            value < 1 ||
+                                            value > 200
+                                        ? tr('sim.errors.route_csv_invalid')
+                                        : null;
+                                  },
+                                  onChanged: (_) => widget.onSpeedChanged(),
+                                ),
+                              ),
+                              ShadPopover(
+                                controller: _pointsPopover,
+                                padding: EdgeInsets.all(SimSpace.md),
+                                anchor: ShadAnchorAuto(
+                                  offset: Offset(0, SimSpace.sm),
+                                  fallback: ShadAnchorAuto(
+                                    targetAnchor: Alignment.topCenter,
+                                    followerAnchor: Alignment.topCenter,
+                                    offset: Offset(0, -SimSpace.sm),
+                                  ),
+                                ),
+                                popover: (popoverContext) => SizedBox(
+                                  width: math.max(
+                                    1,
+                                    popoverWidth - SimSpace.md * 2,
+                                  ),
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight: math.max(
+                                        1,
+                                        popoverHeight - SimSpace.md * 2,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                tr(
+                                                  'sim.routing.points_count',
+                                                  namedArgs: {
+                                                    'count': '${points.length}',
+                                                  },
+                                                ),
+                                                textAlign: TextAlign.start,
+                                                style: popoverContext
+                                                    .textTheme
+                                                    .titleSmall,
+                                              ),
+                                            ),
+                                            SizedBox(width: SimSpace.ms),
+                                            ShadIconButton.ghost(
+                                              key: const ValueKey(
+                                                'route-points-close',
+                                              ),
+                                              width: buttonMinHeight,
+                                              height: buttonMinHeight,
+                                              padding: EdgeInsets.zero,
+                                              icon: Icon(
+                                                Icons.close,
+                                                size: 18,
+                                                semanticLabel: tr('sim.close'),
+                                              ),
+                                              onPressed: _pointsPopover.hide,
+                                            ),
+                                          ],
+                                        ),
+                                        SizedBox(height: SimSpace.ms),
+                                        Flexible(
+                                          child: SingleChildScrollView(
+                                            key: const ValueKey(
+                                              'route-waypoints-scroll',
+                                            ),
+                                            child: _waypointControls(
+                                              popoverContext,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                child: ShadButton.outline(
+                                  key: const ValueKey('route-points-toggle'),
+                                  height: 0,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: SimSpace.ms,
+                                    vertical: SimSpace.sm,
+                                  ),
+                                  enabled: widget.enabled,
+                                  onPressed: _pointsPopover.toggle,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: buttonTextWidth,
+                                    ),
+                                    child: Text(
+                                      tr(
+                                        'sim.routing.points_count',
+                                        namedArgs: {
+                                          'count': '${points.length}',
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              ShadButton(
+                                key: const ValueKey('plan-route'),
+                                height: 0,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: SimSpace.ms,
+                                  vertical: SimSpace.sm,
+                                ),
+                                enabled:
+                                    widget.enabled &&
+                                    !draft.state.isLoading &&
+                                    points.length >= 2 &&
+                                    settings.planningValidationKey == null,
+                                onPressed: () => draft.plan(settings),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: buttonTextWidth,
+                                  ),
+                                  child: Text(
+                                    tr(
+                                      draft.state.isLoading
+                                          ? 'sim.routing.loading'
+                                          : 'sim.routing.plan',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (draft.state.isLoading)
+                                ShadButton.outline(
+                                  height: 0,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: SimSpace.ms,
+                                    vertical: SimSpace.sm,
+                                  ),
+                                  onPressed: draft.invalidate,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: buttonTextWidth,
+                                    ),
+                                    child: Text(tr('sim.routing.cancel')),
+                                  ),
+                                ),
+                              if (_selected != null)
+                                ShadIconButton.ghost(
+                                  icon: Icon(
+                                    Icons.add_location_alt_outlined,
+                                    size: 18,
+                                    semanticLabel: tr(
+                                      'sim.routing.continue_adding',
+                                    ),
+                                  ),
+                                  onPressed: widget.enabled
+                                      ? () => setState(() {
+                                          _selected = null;
+                                          _coordinate.clear();
+                                        })
+                                      : null,
+                                ),
+                            ]
+                            .map(
+                              (child) => ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: buttonMinHeight,
+                                ),
+                                child: child,
+                              ),
+                            )
+                            .toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
         return Column(
           key: const ValueKey('route-planning-stacked'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            map,
-            SizedBox(height: SimSpace.md),
-            controls,
+            RoutePlanningMap(
+              key: const ValueKey('route-planning-map-pane'),
+              waypoints: points,
+              selected: _selected,
+              geometry: result?.points ?? const [],
+              enabled: widget.enabled,
+              toolbar: toolbar,
+              height: mapHeight,
+              // At capacity, only adding is blocked; selected markers remain
+              // replaceable without opening the point-management popover.
+              canPick:
+                  _selected != null ||
+                  points.length < RoutePlanMetadata.maxWaypoints,
+              onSelected: _select,
+              onPicked: _pick,
+            ),
+            SizedBox(height: SimSpace.ms),
+            Text(
+              tr(
+                'sim.routing.selected_provider',
+                namedArgs: {
+                  'provider': tr(
+                    'sim.routing.provider.${settings.provider.name}',
+                  ),
+                },
+              ),
+              style: context.textTheme.labelMedium,
+            ),
+            SizedBox(height: SimSpace.sm),
+            Text(
+              tr('sim.routing.request_hint'),
+              style: context.textTheme.bodySmall?.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+            if (settings.usesPublicOsrm) ...[
+              SizedBox(height: SimSpace.ms),
+              Text(
+                tr('sim.routing.demo_warning'),
+                style: context.textTheme.bodySmall,
+              ),
+            ],
+            if (settings.planningValidationKey case final key?) ...[
+              SizedBox(height: SimSpace.ms),
+              SimNotice(text: tr('sim.errors.$key'), error: true),
+            ],
+            if (draft.state case RequestFailure(:final failure)) ...[
+              SizedBox(height: SimSpace.ms),
+              SimNotice(text: tr('sim.errors.${failure.message}'), error: true),
+            ],
+            if (result != null) ...[
+              SizedBox(height: SimSpace.ms),
+              Text(
+                tr(
+                  'sim.routing.ready',
+                  namedArgs: {'points': '${result.points.length}'},
+                ),
+                style: context.textTheme.bodySmall,
+              ),
+              Text(
+                tr('sim.routing.attribution.${result.origin.provider.name}'),
+                style: context.textTheme.bodySmall,
+              ),
+              if (result.origin.provider == RoutingProvider.osrm)
+                const RouteDataLinks(),
+            ],
           ],
         );
       },

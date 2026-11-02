@@ -10,27 +10,39 @@ class RouteDataLinks extends StatelessWidget {
   const RouteDataLinks({super.key});
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: SimSpace.md,
-    runSpacing: SimSpace.ms,
-    children: [
-      for (final (label, url) in [
-        ('sim.keyless.data_license', 'https://www.openstreetmap.org/copyright'),
-        ('sim.keyless.fix_map', 'https://www.openstreetmap.org/fixthemap'),
-      ])
-        ShadButton.link(
-          height: 0,
-          padding: EdgeInsets.zero,
-          onPressed: () => simRun(context, () async {
-            if (!await launchUrl(
-              Uri.parse(url),
-              mode: LaunchMode.externalApplication,
-            )) {
-              throw StateError('Unable to open map data reference');
-            }
-          }),
-          child: Text(tr(label), style: context.textTheme.bodySmall),
-        ),
-    ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Wrap(
+      spacing: SimSpace.md,
+      runSpacing: SimSpace.ms,
+      children: [
+        for (final (label, url) in [
+          (
+            'sim.keyless.data_license',
+            'https://www.openstreetmap.org/copyright',
+          ),
+          ('sim.keyless.fix_map', 'https://www.openstreetmap.org/fixthemap'),
+        ])
+          ShadButton.link(
+            height: 0,
+            padding: EdgeInsets.zero,
+            onPressed: () => simRun(context, () async {
+              if (!await launchUrl(
+                Uri.parse(url),
+                mode: LaunchMode.externalApplication,
+              )) {
+                throw StateError('Unable to open map data reference');
+              }
+            }),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+              child: Text(
+                tr(label),
+                textAlign: TextAlign.start,
+                style: context.textTheme.bodySmall,
+              ),
+            ),
+          ),
+      ],
+    ),
   );
 }

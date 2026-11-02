@@ -145,10 +145,7 @@ class BasemapSettings extends Equatable {
       return 'invalid_basemap_key';
     }
     if (tileTemplate.isEmpty) return null;
-    return validateUrl(tileTemplate, allowKey: supportsKeyPlaceholder) ??
-        (provider == BasemapProvider.custom && customAttribution.trim().isEmpty
-            ? 'basemap_attribution_required'
-            : null);
+    return validateUrl(tileTemplate, allowKey: supportsKeyPlaceholder);
   }
 
   String? get configurationKey {

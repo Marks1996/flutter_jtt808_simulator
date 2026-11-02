@@ -43,7 +43,8 @@ const _osrmSettings = RoutePlanningSettings(
 const _navigationArtwork = <String, String>{
   'console': 'assets/icons/navigation/board_24_color.svg',
   'terminals': 'assets/icons/navigation/phone_laptop_24_color.svg',
-  'routes_tasks': 'assets/icons/navigation/location_ripple_24_color.svg',
+  'routes': 'assets/icons/navigation/location_ripple_24_color.svg',
+  'tasks': 'assets/icons/navigation/clipboard_task_24_color.svg',
   'protocol_logs': 'assets/icons/navigation/code_block_24_color.svg',
   'settings':
       'assets/icons/navigation/arrow_clockwise_dashes_settings_24_color.svg',
@@ -230,7 +231,14 @@ Future<void> _chooseSelect(
     find.descendant(of: select, matching: find.byType(ShadSelect<String>)),
   );
   await tester.pumpAndSettle();
-  await tester.tap(find.text(option).last);
+  await tester.tap(
+    find
+        .descendant(
+          of: find.byType(ShadOption<String>),
+          matching: find.text(option),
+        )
+        .last,
+  );
   await tester.pumpAndSettle();
 }
 
@@ -253,7 +261,89 @@ Future<void> _revealSettings(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
+SimulatorWorkspace _taskManagementWorkspace() => SimulatorWorkspace(
+  terminals: const [
+    TerminalConfig(
+      id: 'harbor-terminal',
+      name: 'Harbor terminal',
+      phone: '013800138001',
+    ),
+    TerminalConfig(
+      id: 'mountain-terminal',
+      name: 'Mountain terminal',
+      phone: '013800138002',
+    ),
+  ],
+  routes: [
+    RouteCsv.parse(RouteCsv.example, id: 'harbor-route', name: 'Harbor route'),
+    RouteCsv.parse(
+      RouteCsv.example,
+      id: 'mountain-route',
+      name: 'Mountain route',
+    ),
+  ],
+  tasks: const [
+    DriveTask(
+      id: 'morning',
+      name: 'Morning commute',
+      terminalId: 'harbor-terminal',
+      routeId: 'harbor-route',
+    ),
+    DriveTask(
+      id: 'evening',
+      name: 'Evening delivery',
+      terminalId: 'mountain-terminal',
+      routeId: 'mountain-route',
+    ),
+  ],
+  basemap: const BasemapSettings(enabled: false),
+);
+
 Finder _dialogCloseIcon() => find.byKey(const ValueKey('dialog-close'));
+
+Finder _largeRoutePreview() => find.byWidgetPredicate(
+  (widget) => widget is RoutePreview && !widget.thumbnail,
+);
+
+Finder _previewDescendant(Type type) =>
+    find.descendant(of: _largeRoutePreview(), matching: find.byType(type));
+
+Future<void> _openRoutePreview(WidgetTester tester, String routeId) async {
+  final card = find.byKey(ValueKey('route-card-select-$routeId'));
+  await tester.ensureVisible(card);
+  await tester.tap(card);
+  await tester.pumpAndSettle();
+  expect(_largeRoutePreview(), findsOneWidget);
+}
+
+Future<void> _closeRoutePreview(WidgetTester tester) async {
+  await tester.tap(
+    find
+        .descendant(
+          of: find.byType(ShadDialog),
+          matching: find.byType(ShadIconButton),
+        )
+        .last,
+  );
+  await tester.pumpAndSettle();
+  expect(_largeRoutePreview(), findsNothing);
+}
+
+Future<void> _toggleRoutePoints(WidgetTester tester) async {
+  final close = find.byKey(const ValueKey('route-points-close'));
+  if (close.evaluate().isNotEmpty) {
+    expect(close.hitTestable(), findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    return;
+  }
+  final toggle = find.byKey(const ValueKey('route-points-toggle'));
+  await tester.ensureVisible(toggle);
+  await tester.pumpAndSettle();
+  expect(toggle.hitTestable(), findsOneWidget);
+  await tester.tap(toggle);
+  await tester.pumpAndSettle();
+}
 
 Finder _input(String key) => find.descendant(
   of: find.byKey(ValueKey(key)),
@@ -333,6 +423,132 @@ void main() {
   });
 
   for (final theme in ['light', 'dark']) {
+    testWidgets(
+      '$theme debug desktop resizes between desktop, tablet and phone navigation',
+      (tester) async {
+        final driver = WindowTestDriver()..install();
+        addTearDown(driver.uninstall);
+        await _pump(
+          tester,
+          size: const Size(1100, 720),
+          theme: theme,
+          windowFrame: true,
+        );
+        await _nav(tester, 'terminals');
+        for (final (size, navigationKey) in [
+          (const Size(1100, 720), 'sim-labeled-navigation'),
+          (const Size(962, 720), 'sim-labeled-navigation'),
+          (const Size(961, 720), 'sim-navigation-rail'),
+          (const Size(768, 720), 'sim-navigation-rail'),
+          (const Size(642, 720), 'sim-navigation-rail'),
+          (const Size(641, 720), 'sim-bottom-navigation'),
+          (const Size(390, 844), 'sim-bottom-navigation'),
+          (const Size(320, 480), 'sim-bottom-navigation'),
+          (const Size(1100, 720), 'sim-labeled-navigation'),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          expect(find.byKey(ValueKey(navigationKey)), findsOneWidget);
+          for (final other in [
+            'sim-labeled-navigation',
+            'sim-navigation-rail',
+            'sim-bottom-navigation',
+          ]) {
+            if (other != navigationKey) {
+              expect(find.byKey(ValueKey(other)), findsNothing);
+            }
+          }
+          expect(find.byKey(const ValueKey('create-terminal')), findsOneWidget);
+          expect(
+            find.byType(AppBar),
+            navigationKey == 'sim-bottom-navigation'
+                ? findsOneWidget
+                : findsNothing,
+          );
+          final settings = find.byKey(const ValueKey('nav-settings'));
+          expect(settings, findsOneWidget);
+          if (navigationKey == 'sim-bottom-navigation') {
+            expect(
+              find.descendant(of: find.byType(AppBar), matching: settings),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: find.byKey(ValueKey(navigationKey)),
+                matching: settings,
+              ),
+              findsNothing,
+            );
+          } else {
+            expect(
+              find.descendant(
+                of: find.byKey(ValueKey(navigationKey)),
+                matching: settings,
+              ),
+              findsOneWidget,
+            );
+          }
+          expect(DesktopWindowService.isSupported, isTrue);
+          expect(
+            find.byKey(const ValueKey('window-drag-area')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull, reason: '$size');
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
+    );
+
+    testWidgets(
+      '$theme short landscape rail keeps all six pages reachable',
+      (tester) async {
+        final driver = WindowTestDriver()..install();
+        addTearDown(driver.uninstall);
+        await _pump(
+          tester,
+          size: const Size(800, 360),
+          theme: theme,
+          windowFrame: true,
+        );
+        final rail = find.byKey(const ValueKey('sim-navigation-rail'));
+        expect(rail, findsOneWidget);
+        final identity = find.descendant(
+          of: rail,
+          matching: find.byType(Image),
+        );
+        final footer = identity.evaluate().isEmpty
+            ? null
+            : tester.getRect(identity);
+        for (final key in [
+          'routes',
+          'tasks',
+          'settings',
+          'protocol_logs',
+          'terminals',
+          'console',
+        ]) {
+          await tester.ensureVisible(find.byKey(ValueKey('nav-$key')));
+          await tester.pumpAndSettle();
+          await _nav(tester, key);
+          expect(
+            tester.widget<SimPage>(find.byType(SimPage)).title,
+            tr('sim.$key'),
+          );
+          if (footer != null) expect(tester.getRect(identity), footer);
+          expect(tester.takeException(), isNull, reason: key);
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
+    );
+
     testWidgets(
       '$theme desktop pages scroll behind a fixed titlebar fade',
       (tester) async {
@@ -607,7 +823,7 @@ void main() {
   }
 
   testWidgets(
-    'empty workspace stays offline and all five views navigate on phone',
+    'empty workspace stays offline and all six views navigate on phone',
     (tester) async {
       final controller = await _pump(tester);
       expect(find.text('尚未添加终端'), findsOneWidget);
@@ -617,7 +833,8 @@ void main() {
       expect(find.byType(RoutePreview), findsNothing);
       for (final key in [
         'terminals',
-        'routes_tasks',
+        'routes',
+        'tasks',
         'protocol_logs',
         'settings',
         'console',
@@ -628,6 +845,635 @@ void main() {
         find.byKey(const ValueKey('console-create-terminal')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'small phone keeps five bottom pages and settings in the titlebar',
+    (tester) async {
+      await _pump(tester, size: const Size(320, 480));
+      final bar = find.byKey(const ValueKey('sim-bottom-navigation'));
+      expect(bar, findsOneWidget);
+      final bottomKeys = _navigationArtwork.keys
+          .where((key) => key != 'settings')
+          .toList();
+      expect(
+        find.descendant(of: bar, matching: find.byType(ShadButton)),
+        findsNWidgets(5),
+      );
+      final settings = find.byKey(const ValueKey('nav-settings'));
+      expect(settings, findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: settings),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: bar, matching: settings), findsNothing);
+      expect(tester.getSize(settings).width, greaterThanOrEqualTo(44));
+      expect(tester.getSize(settings).height, greaterThanOrEqualTo(44));
+      expect(tester.getCenter(settings).dx, greaterThan(320 * .75));
+      final settingsIcon = tester.widget<SvgPicture>(
+        find.descendant(of: settings, matching: find.byType(SvgPicture)),
+      );
+      expect(
+        (settingsIcon.bytesLoader as SvgAssetLoader).assetName,
+        _navigationArtwork['settings'],
+      );
+      expect(settingsIcon.width, 22);
+      expect(settingsIcon.height, 22);
+      expect(settingsIcon.colorFilter, isNull);
+
+      bool selected(String key) => tester
+          .widget<Semantics>(
+            find
+                .ancestor(
+                  of: find.byKey(ValueKey('nav-$key')),
+                  matching: find.byWidgetPredicate(
+                    (widget) =>
+                        widget is Semantics &&
+                        widget.properties.selected != null,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .selected!;
+
+      for (final key in bottomKeys) {
+        final item = find.byKey(ValueKey('nav-$key'));
+        expect(find.descendant(of: bar, matching: item), findsOneWidget);
+        expect(tester.getRect(item).width, greaterThanOrEqualTo(44));
+        await _nav(tester, 'settings');
+        expect(
+          tester.widget<SimPage>(find.byType(SimPage)).title,
+          tr('sim.settings'),
+        );
+        expect(selected('settings'), isTrue);
+        for (final bottomKey in bottomKeys) {
+          expect(selected(bottomKey), isFalse, reason: bottomKey);
+        }
+        await _nav(tester, key);
+        expect(
+          tester.widget<SimPage>(find.byType(SimPage)).title,
+          tr('sim.$key'),
+        );
+        expect(selected(key), isTrue);
+        expect(selected('settings'), isFalse);
+        expect(tester.takeException(), isNull, reason: key);
+      }
+    },
+  );
+
+  for (final size in [const Size(390, 844), const Size(1100, 720)]) {
+    testWidgets(
+      'routes and tasks have independent workspaces with preview on demand at ${size.width}',
+      (tester) async {
+        final route = RouteCsv.parse(
+          RouteCsv.example,
+          id: 'route',
+          name: 'Route for playback',
+        );
+        await _pump(
+          tester,
+          size: size,
+          workspace: SimulatorWorkspace(
+            terminals: const [TerminalConfig(id: 'terminal')],
+            routes: [route],
+            tasks: const [
+              DriveTask(
+                id: 'task',
+                name: 'Independent playback task',
+                terminalId: 'terminal',
+                routeId: 'route',
+              ),
+            ],
+            basemap: const BasemapSettings(enabled: false),
+          ),
+        );
+        expect(find.byKey(const ValueKey('nav-routes_tasks')), findsNothing);
+        await _nav(tester, 'routes');
+        expect(
+          tester.widget<SimPage>(find.byType(SimPage)).title,
+          tr('sim.routes'),
+        );
+        expect(find.text(tr('sim.create_route')), findsOneWidget);
+        expect(find.text(tr('sim.create_task')), findsNothing);
+        expect(find.text('Route for playback'), findsOneWidget);
+        expect(find.text('Independent playback task'), findsNothing);
+        expect(find.text(tr('sim.start_task')), findsNothing);
+        expect(find.byType(RoutePreview), findsOneWidget);
+        expect(_largeRoutePreview(), findsNothing);
+        expect(
+          tester.widget<RoutePreview>(find.byType(RoutePreview)).thumbnail,
+          isTrue,
+        );
+        await _openRoutePreview(tester, 'route');
+        expect(
+          tester.widget<RoutePreview>(_largeRoutePreview()).route?.id,
+          'route',
+        );
+        expect(find.text(tr('sim.copy_csv')), findsOneWidget);
+        await _closeRoutePreview(tester);
+        await _nav(tester, 'tasks');
+        expect(
+          tester.widget<SimPage>(find.byType(SimPage)).title,
+          tr('sim.tasks'),
+        );
+        expect(find.text(tr('sim.create_task')), findsOneWidget);
+        expect(find.text(tr('sim.create_route')), findsNothing);
+        expect(find.text('Independent playback task'), findsOneWidget);
+        expect(find.text(tr('sim.start_task')), findsOneWidget);
+        expect(find.byType(RoutePreview), findsOneWidget);
+        expect(
+          tester.widget<RoutePreview>(find.byType(RoutePreview)).route?.id,
+          'route',
+        );
+        expect(
+          tester.widget<RoutePreview>(find.byType(RoutePreview)).thumbnail,
+          isTrue,
+        );
+        expect(_largeRoutePreview(), findsNothing);
+        expect(find.text(tr('sim.copy_csv')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final size in [const Size(390, 844), const Size(1100, 720)]) {
+    testWidgets(
+      'route cards use a responsive Wrap with thumbnails left of information at ${size.width}',
+      (tester) async {
+        await _pump(tester, size: size, workspace: _taskManagementWorkspace());
+        await _nav(tester, 'routes');
+        expect(find.byKey(const ValueKey('routes-wrap')), findsOneWidget);
+        final harbor = find.byKey(const ValueKey('route-card-harbor-route'));
+        final mountain = find.byKey(
+          const ValueKey('route-card-mountain-route'),
+        );
+        for (final routeId in ['harbor-route', 'mountain-route']) {
+          final card = find.byKey(ValueKey('route-card-$routeId'));
+          expect(tester.widget(card), isA<ShadCard>());
+          final thumbnail = find.descendant(
+            of: card,
+            matching: find.byType(RoutePreview),
+          );
+          final preview = tester.widget<RoutePreview>(thumbnail);
+          expect(preview.route?.id, routeId);
+          expect(preview.thumbnail, isTrue);
+          expect(preview.height, 112);
+          expect(
+            find.descendant(
+              of: find.byKey(ValueKey('route-card-actions-$routeId')),
+              matching: find.byType(Icon),
+            ),
+            findsNothing,
+            reason: 'Route footer actions use text buttons without icons.',
+          );
+          final name = find.descendant(
+            of: card,
+            matching: find.text(
+              routeId == 'harbor-route' ? 'Harbor route' : 'Mountain route',
+            ),
+          );
+          expect(
+            tester.getTopLeft(name).dx,
+            greaterThan(tester.getTopRight(thumbnail).dx),
+          );
+          for (final label in ['sim.edit_route', 'sim.delete_route']) {
+            final action = find.descendant(
+              of: find.byKey(ValueKey('route-card-actions-$routeId')),
+              matching: find.text(tr(label)),
+            );
+            expect(action, findsOneWidget);
+            expect(
+              tester.getTopLeft(action).dy,
+              greaterThan(tester.getBottomLeft(thumbnail).dy),
+              reason:
+                  'Route actions stay in the card footer below its content.',
+            );
+          }
+          expect(
+            find.descendant(
+              of: card,
+              matching: find.text(
+                routeId == 'harbor-route' ? 'Harbor route' : 'Mountain route',
+              ),
+            ),
+            findsOneWidget,
+            reason: 'Route names are not duplicated in a separate card footer.',
+          );
+        }
+        if (size.width >= 1100) {
+          expect(
+            tester.getTopLeft(mountain).dx,
+            greaterThan(tester.getTopRight(harbor).dx),
+          );
+          expect(tester.getTopLeft(mountain).dy, tester.getTopLeft(harbor).dy);
+          expect(tester.getSize(harbor).width, lessThanOrEqualTo(480));
+          expect(tester.getSize(mountain).width, lessThanOrEqualTo(480));
+        } else {
+          expect(tester.getTopLeft(harbor).dx, tester.getTopLeft(mountain).dx);
+          expect(
+            tester.getSize(harbor).width,
+            closeTo(
+              tester.getSize(find.byKey(const ValueKey('routes-wrap'))).width,
+              0.1,
+            ),
+          );
+          expect(
+            tester.getTopLeft(mountain).dy,
+            greaterThan(tester.getBottomLeft(harbor).dy),
+          );
+        }
+        expect(_largeRoutePreview(), findsNothing);
+        await _openRoutePreview(tester, 'mountain-route');
+        expect(
+          tester.widget<RoutePreview>(_largeRoutePreview()).route?.id,
+          'mountain-route',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'route search filters cards and opens the matching preview at ${size.width}',
+      (tester) async {
+        await _pump(tester, size: size, workspace: _taskManagementWorkspace());
+        await _nav(tester, 'routes');
+        expect(find.byType(RoutePreview), findsNWidgets(2));
+        expect(_largeRoutePreview(), findsNothing);
+        await _openRoutePreview(tester, 'mountain-route');
+        expect(
+          tester.widget<RoutePreview>(_largeRoutePreview()).route?.id,
+          'mountain-route',
+        );
+        await _closeRoutePreview(tester);
+        final search = _input('route-search');
+        await tester.ensureVisible(search);
+        await tester.enterText(search, 'harbor');
+        await tester.pumpAndSettle();
+        expect(find.text('Harbor route'), findsOneWidget);
+        expect(find.text('Mountain route'), findsNothing);
+        expect(find.byType(RoutePreview), findsOneWidget);
+        expect(_largeRoutePreview(), findsNothing);
+        await _openRoutePreview(tester, 'harbor-route');
+        expect(
+          tester.widget<RoutePreview>(_largeRoutePreview()).route?.id,
+          'harbor-route',
+        );
+        await _closeRoutePreview(tester);
+        await tester.enterText(search, 'no route with this name');
+        await tester.pumpAndSettle();
+        expect(find.text('Harbor route'), findsNothing);
+        expect(find.text('Mountain route'), findsNothing);
+        expect(find.byType(RoutePreview), findsNothing);
+        await tester.enterText(search, '');
+        await tester.pumpAndSettle();
+        expect(find.text('Harbor route'), findsOneWidget);
+        expect(find.text('Mountain route'), findsOneWidget);
+        expect(find.byType(RoutePreview), findsNWidgets(2));
+        expect(_largeRoutePreview(), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'task search matches task, terminal and route names at ${size.width}',
+      (tester) async {
+        await _pump(tester, size: size, workspace: _taskManagementWorkspace());
+        await _nav(tester, 'tasks');
+        final search = _input('task-search');
+        for (final (query, match, hidden) in [
+          ('morning', 'Morning commute', 'Evening delivery'),
+          ('Mountain terminal', 'Evening delivery', 'Morning commute'),
+          ('Harbor route', 'Morning commute', 'Evening delivery'),
+        ]) {
+          await tester.ensureVisible(search);
+          await tester.enterText(search, query);
+          await tester.pumpAndSettle();
+          expect(find.text(match), findsOneWidget, reason: query);
+          expect(find.text(hidden), findsNothing, reason: query);
+        }
+        await tester.enterText(search, 'no matching task');
+        await tester.pumpAndSettle();
+        expect(find.text('Morning commute'), findsNothing);
+        expect(find.text('Evening delivery'), findsNothing);
+        await tester.enterText(search, '');
+        await tester.pumpAndSettle();
+        expect(find.text('Morning commute'), findsOneWidget);
+        expect(find.text('Evening delivery'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'task cards use a responsive Wrap and keep thumbnails left of information at ${size.width}',
+      (tester) async {
+        await _pump(tester, size: size, workspace: _taskManagementWorkspace());
+        await _nav(tester, 'tasks');
+        expect(find.byKey(const ValueKey('tasks-wrap')), findsOneWidget);
+        final morning = find.byKey(const ValueKey('task-card-morning'));
+        final evening = find.byKey(const ValueKey('task-card-evening'));
+        expect(tester.widget(morning), isA<ShadCard>());
+        expect(tester.widget(evening), isA<ShadCard>());
+
+        for (final (card, routeId, taskName) in [
+          (morning, 'harbor-route', 'Morning commute'),
+          (evening, 'mountain-route', 'Evening delivery'),
+        ]) {
+          final thumbnail = find.descendant(
+            of: card,
+            matching: find.byType(RoutePreview),
+          );
+          final preview = tester.widget<RoutePreview>(thumbnail);
+          expect(preview.route?.id, routeId);
+          expect(preview.thumbnail, isTrue);
+          expect(preview.height, 112);
+          final name = find.descendant(of: card, matching: find.text(taskName));
+          expect(
+            tester.getTopLeft(name).dx,
+            greaterThan(tester.getTopRight(thumbnail).dx),
+          );
+          expect(
+            find.descendant(of: card, matching: find.byType(ShadSeparator)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(
+                ValueKey(
+                  'task-card-actions-${routeId == 'harbor-route' ? 'morning' : 'evening'}',
+                ),
+              ),
+              matching: find.byType(Icon),
+            ),
+            findsNothing,
+            reason: 'Task footer actions use text buttons without icons.',
+          );
+          final start = find.descendant(
+            of: find.byKey(
+              ValueKey(
+                'task-card-actions-${routeId == 'harbor-route' ? 'morning' : 'evening'}',
+              ),
+            ),
+            matching: find.text(tr('sim.start_task')),
+          );
+          await tester.ensureVisible(start);
+          expect(start.hitTestable(), findsOneWidget);
+          expect(
+            tester.getTopLeft(start).dy,
+            greaterThan(tester.getBottomLeft(thumbnail).dy),
+            reason:
+                'Playback controls stay in the card footer below its content.',
+          );
+          expect(
+            find.descendant(of: card, matching: find.text(tr('sim.stop_task'))),
+            findsOneWidget,
+          );
+        }
+
+        if (size.width >= 1100) {
+          expect(
+            tester.getTopLeft(evening).dx,
+            greaterThan(tester.getTopRight(morning).dx),
+          );
+          expect(tester.getTopLeft(evening).dy, tester.getTopLeft(morning).dy);
+          expect(tester.getSize(morning).width, lessThanOrEqualTo(480));
+          expect(tester.getSize(evening).width, lessThanOrEqualTo(480));
+        } else {
+          expect(tester.getTopLeft(morning).dx, tester.getTopLeft(evening).dx);
+          expect(
+            tester.getSize(morning).width,
+            closeTo(
+              tester.getSize(find.byKey(const ValueKey('tasks-wrap'))).width,
+              0.1,
+            ),
+          );
+          expect(
+            tester.getTopLeft(evening).dy,
+            greaterThan(tester.getBottomLeft(morning).dy),
+          );
+        }
+        final thumbnailButton = find.byKey(
+          const ValueKey('task-route-preview-morning'),
+        );
+        await tester.ensureVisible(thumbnailButton);
+        await tester.tap(thumbnailButton);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<RoutePreview>(_largeRoutePreview()).route?.id,
+          'harbor-route',
+        );
+        await _closeRoutePreview(tester);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'task phase filter intersects search without losing the selected phase at ${size.width}',
+      (tester) async {
+        final controller = await _pump(
+          tester,
+          size: size,
+          workspace: _taskManagementWorkspace(),
+        );
+        controller.taskRuntimes['evening'] = TaskRuntime(
+          RoutePlayer(controller.route('mountain-route')),
+        )..phase = TaskPhase.paused;
+        await _nav(tester, 'tasks');
+        await _chooseSelect(
+          tester,
+          'task-phase-filter',
+          tr('sim.task_phase.paused'),
+        );
+        expect(find.text('Evening delivery'), findsOneWidget);
+        expect(find.text('Morning commute'), findsNothing);
+        final search = _input('task-search');
+        await tester.enterText(search, 'Harbor route');
+        await tester.pumpAndSettle();
+        expect(find.text('Evening delivery'), findsNothing);
+        expect(find.text('Morning commute'), findsNothing);
+        await tester.enterText(search, '');
+        await tester.pumpAndSettle();
+        expect(find.text('Evening delivery'), findsOneWidget);
+        expect(find.text('Morning commute'), findsNothing);
+        await _chooseSelect(
+          tester,
+          'task-phase-filter',
+          tr('sim.task_phase.stopped'),
+        );
+        expect(find.text('Morning commute'), findsOneWidget);
+        expect(find.text('Evening delivery'), findsNothing);
+        await tester.enterText(search, 'Mountain route');
+        await tester.pumpAndSettle();
+        expect(find.text('Morning commute'), findsNothing);
+        expect(find.text('Evening delivery'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('task-reset-filters')));
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(search).controller.text, isEmpty);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('task-phase-filter')),
+            matching: find.text(tr('sim.all_task_phases')),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Morning commute'), findsOneWidget);
+        expect(find.text('Evening delivery'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final phase in [TaskPhase.running, TaskPhase.paused]) {
+    testWidgets(
+      'route cards keep referenced deletion and $phase editing unavailable',
+      (tester) async {
+        final controller = await _pump(
+          tester,
+          size: const Size(1100, 720),
+          workspace: _taskManagementWorkspace(),
+        );
+        controller.taskRuntimes['evening'] = TaskRuntime(
+          RoutePlayer(controller.route('mountain-route')),
+        )..phase = phase;
+        await _nav(tester, 'routes');
+        ShadButton routeAction(String routeId, String label) => tester.widget(
+          find.ancestor(
+            of: find.descendant(
+              of: find.byKey(ValueKey('route-card-actions-$routeId')),
+              matching: find.text(tr(label)),
+            ),
+            matching: find.byType(ShadButton),
+          ),
+        );
+        expect(
+          routeAction('harbor-route', 'sim.edit_route').onPressed,
+          isNotNull,
+        );
+        expect(
+          routeAction('harbor-route', 'sim.delete_route').onPressed,
+          isNull,
+        );
+        expect(
+          routeAction('mountain-route', 'sim.edit_route').onPressed,
+          isNull,
+        );
+        expect(
+          routeAction('mountain-route', 'sim.delete_route').onPressed,
+          isNull,
+        );
+        await _openRoutePreview(tester, 'mountain-route');
+        expect(
+          tester.widget<RoutePreview>(_largeRoutePreview()).route?.id,
+          'mountain-route',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final size in [const Size(390, 844), const Size(1100, 720)]) {
+    testWidgets(
+      'task details open on demand while playback controls stay reachable at ${size.width}',
+      (tester) async {
+        await _pump(tester, size: size, workspace: _taskManagementWorkspace());
+        await _nav(tester, 'tasks');
+        final progress = find.text(
+          tr(
+            'sim.task_progress',
+            namedArgs: {'percent': '0.0', 'distance': '0.00'},
+          ),
+        );
+        final details = find.byKey(const ValueKey('task-details-morning'));
+        final start = find.text(tr('sim.start_task')).first;
+        expect(progress, findsNothing);
+        expect(find.text(tr('sim.playback_help')), findsNothing);
+        expect(find.text(tr('sim.start_task')), findsNWidgets(2));
+        expect(find.text(tr('sim.stop_task')), findsNWidgets(2));
+        await tester.ensureVisible(start);
+        expect(start.hitTestable(), findsOneWidget);
+        await tester.ensureVisible(details);
+        await tester.tap(details);
+        await tester.pumpAndSettle();
+        expect(progress, findsOneWidget);
+        expect(find.text(tr('sim.playback_help')), findsOneWidget);
+        expect(find.text(tr('sim.single_pass')), findsOneWidget);
+        expect(find.text(tr('sim.start_task')), findsNWidgets(2));
+        expect(find.text(tr('sim.stop_task')), findsNWidgets(2));
+        await tester.ensureVisible(start);
+        expect(start.hitTestable(), findsOneWidget);
+        await tester.ensureVisible(details);
+        await tester.tap(details);
+        await tester.pumpAndSettle();
+        expect(progress, findsNothing);
+        expect(find.text(tr('sim.playback_help')), findsNothing);
+        await tester.ensureVisible(start);
+        expect(start.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final hasTerminal in [false, true]) {
+    testWidgets(
+      'tasks guide missing ${hasTerminal ? 'route' : 'terminal'} to its management page',
+      (tester) async {
+        await _pump(
+          tester,
+          size: const Size(1100, 720),
+          workspace: SimulatorWorkspace(
+            terminals: hasTerminal
+                ? const [TerminalConfig(id: 'terminal')]
+                : [],
+          ),
+        );
+        await _nav(tester, 'tasks');
+        expect(find.text(tr('sim.no_tasks_dependencies')), findsOneWidget);
+        await tester.tap(
+          find.byKey(
+            ValueKey(hasTerminal ? 'task-needs-route' : 'task-needs-terminal'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<SimPage>(find.byType(SimPage)).title,
+          tr(hasTerminal ? 'sim.routes' : 'sim.terminals'),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'console shortcuts open tasks and protocol logs after the split',
+    (tester) async {
+      await _pump(
+        tester,
+        size: const Size(1100, 720),
+        workspace: SimulatorWorkspace(
+          terminals: const [TerminalConfig(id: 'terminal')],
+          basemap: const BasemapSettings(enabled: false),
+        ),
+      );
+      final manageTasks = find.text(tr('sim.manage_tasks'));
+      await tester.ensureVisible(manageTasks);
+      await tester.tap(manageTasks);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SimPage>(find.byType(SimPage)).title,
+        tr('sim.tasks'),
+      );
+      expect(find.byType(RoutePreview), findsNothing);
+      await _nav(tester, 'console');
+      final allLogs = find.text(tr('sim.view_all'));
+      await tester.ensureVisible(allLogs);
+      await tester.tap(allLogs);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SimPage>(find.byType(SimPage)).title,
+        tr('sim.protocol_logs'),
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -755,6 +1601,8 @@ void main() {
             'reference_disclaimer',
             'tianditu_layers_help',
             'keyless.osrm_help',
+            'basemap_attribution',
+            'basemap_network_hint',
           ]) {
             expect(find.text(tr('sim.$key')), findsNothing, reason: key);
           }
@@ -765,9 +1613,7 @@ void main() {
             'routing.settings',
             'tianditu_key_help',
             'keyless.imagery_help',
-            'basemap_network_hint',
             'routing.amap_key_help',
-            'routing.amap_authorized',
             'routing.privacy',
             'workspace_secret_warning',
             'support_scope_body',
@@ -777,6 +1623,10 @@ void main() {
             final text = find.text(tr('sim.$key'));
             await _revealSettings(tester, text);
             expect(text, findsOneWidget, reason: key);
+            expect(
+              find.byKey(const PageStorageKey('basemap-custom-attribution')),
+              findsNothing,
+            );
             for (final removed in [
               'basemap_settings_help',
               'routing.settings_help',
@@ -1013,7 +1863,7 @@ void main() {
         ],
       ),
     );
-    await _nav(tester, 'routes_tasks');
+    await _nav(tester, 'tasks');
     final menu = find.byType(ShadMenubarItem);
     await tester.tap(menu);
     await tester.pumpAndSettle();
@@ -1051,7 +1901,7 @@ void main() {
               basemap: const BasemapSettings(enabled: false),
             ),
           );
-          await _nav(tester, 'routes_tasks');
+          await _nav(tester, 'routes');
           await tester.tap(find.text(tr('sim.create_route')).first);
           await tester.pumpAndSettle();
           expect(find.byType(RoutePlanningMap), findsOneWidget);
@@ -1131,10 +1981,11 @@ void main() {
           basemap: const BasemapSettings(enabled: false),
         ),
       );
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
       await tester.tap(find.text(tr('sim.create_route')).first);
       await tester.pumpAndSettle();
       await tester.enterText(_input('route-name'), 'Planned test');
+      await _toggleRoutePoints(tester);
       final add = find.byKey(const ValueKey('route-add-waypoint'));
       await tester.ensureVisible(add);
       await tester.pumpAndSettle();
@@ -1150,6 +2001,7 @@ void main() {
       );
       await tester.tap(add);
       await tester.pumpAndSettle();
+      await _toggleRoutePoints(tester);
       final plan = find.byKey(const ValueKey('plan-route'));
       await tester.ensureVisible(plan);
       await tester.pumpAndSettle();
@@ -1174,6 +2026,7 @@ void main() {
             .enabled,
         isTrue,
       );
+      await _toggleRoutePoints(tester);
       final first = find.byKey(const ValueKey('route-waypoint-0'));
       await tester.ensureVisible(first);
       await tester.pumpAndSettle();
@@ -1198,6 +2051,7 @@ void main() {
         2,
         reason: 'Moving a stop requires an explicit new plan.',
       );
+      await _toggleRoutePoints(tester);
       await tester.tap(_dialogCloseIcon());
       await tester.pumpAndSettle();
       expect(find.text(tr('sim.discard_changes_title')), findsOneWidget);
@@ -1261,13 +2115,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(key, 'test-web-service-key');
       expect(tester.widget<EditableText>(key).obscureText, isTrue);
-      final authorization = find.byKey(
-        const ValueKey('routing-amap-authorized'),
+      expect(
+        find.byKey(const ValueKey('routing-amap-authorized')),
+        findsNothing,
       );
-      await tester.ensureVisible(authorization);
-      await tester.pumpAndSettle();
-      await tester.tap(authorization);
-      await tester.pumpAndSettle();
       await tester.ensureVisible(save);
       await tester.pumpAndSettle();
       await tester.tap(save);
@@ -1358,6 +2209,7 @@ void main() {
         reason:
             'The saved route must remain unchanged until a new plan is saved.',
       );
+      await _toggleRoutePoints(tester);
       final viewport = find
           .ancestor(
             of: find.byKey(const ValueKey('route-planning-controls')),
@@ -1371,6 +2223,8 @@ void main() {
       expect(position.maxScrollExtent, greaterThan(0));
       final saveRect = tester.getRect(find.byKey(const ValueKey('save-route')));
       final titleRect = tester.getRect(find.text(tr('sim.edit_route')));
+      final closePoints = find.byKey(const ValueKey('route-points-close'));
+      final closePointsRect = tester.getRect(closePoints);
       final viewportRect = tester.getRect(viewport);
       await tester.dragFrom(
         Offset(viewportRect.right - 4, viewportRect.center.dy),
@@ -1383,6 +2237,8 @@ void main() {
         saveRect,
       );
       expect(tester.getRect(find.text(tr('sim.edit_route'))), titleRect);
+      expect(tester.getRect(closePoints), closePointsRect);
+      expect(closePoints.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1456,7 +2312,7 @@ void main() {
     'route editor uses a contained focus border and no empty preview',
     (tester) async {
       await _pump(tester, size: const Size(1100, 720));
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
       await tester.tap(find.text('新增线路').first);
       await tester.pumpAndSettle();
       expect(find.byType(RoutePreview), findsNothing);
@@ -1489,12 +2345,21 @@ void main() {
     },
   );
 
-  for (final size in [const Size(1100, 720), const Size(390, 844)]) {
+  for (final (size, textScale) in [
+    (const Size(1100, 720), 1.0),
+    (const Size(390, 844), 1.0),
+    (const Size(1100, 720), 1.4),
+    (const Size(390, 844), 1.4),
+  ]) {
     for (final theme in ['light', 'dark']) {
       for (final language in ['zh', 'en']) {
         testWidgets(
-          'route editor split and scrollbar gutter at ${size.width} in $theme / $language',
+          'route editor full-width map and floating toolbar at ${size.width} scale $textScale in $theme / $language',
           (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = textScale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
             final controller = await _pump(
               tester,
               size: size,
@@ -1515,12 +2380,35 @@ void main() {
               dialog.scrollPadding,
               EdgeInsetsDirectional.only(end: SimSpace.lg),
             );
-            final controls = find.byKey(
-              const ValueKey('route-planning-controls'),
+            final map = find.descendant(
+              of: find.byType(RoutePlanningMap),
+              matching: find.byType(FlutterMap),
             );
-            final map = find.byKey(const ValueKey('route-planning-map-pane'));
-            final controlsRect = tester.getRect(controls);
             final mapRect = tester.getRect(map);
+            final nameRect = tester.getRect(
+              find.byKey(const ValueKey('route-name')),
+            );
+            expect(mapRect.left, closeTo(nameRect.left, 1));
+            expect(mapRect.width, closeTo(nameRect.width, 1));
+            for (final key in [
+              'route-planned-speed',
+              'plan-route',
+              'route-points-toggle',
+            ]) {
+              final control = find.byKey(ValueKey(key));
+              expect(control, findsOneWidget);
+              final rect = tester.getRect(control);
+              expect(mapRect.contains(rect.topLeft), isTrue, reason: key);
+              expect(mapRect.contains(rect.bottomRight), isTrue, reason: key);
+            }
+            expect(
+              find.byKey(const ValueKey('route-waypoint-coordinate')),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const ValueKey('route-add-waypoint')),
+              findsNothing,
+            );
             final viewport = find
                 .ancestor(of: map, matching: find.byType(SingleChildScrollView))
                 .first;
@@ -1528,24 +2416,62 @@ void main() {
               tester.getRect(viewport).right - mapRect.right,
               greaterThanOrEqualTo(SimSpace.lg - 1),
             );
-            if (size.width >= 1000) {
-              expect(
-                find.byKey(const ValueKey('route-planning-split')),
-                findsOneWidget,
-              );
-              expect(controlsRect.right, lessThan(mapRect.left));
-              expect(controlsRect.top, closeTo(mapRect.top, 1));
-              expect(
-                tester.getSize(find.byKey(const ValueKey('route-name'))).width,
-                greaterThan(900),
-              );
-            } else {
-              expect(
-                find.byKey(const ValueKey('route-planning-stacked')),
-                findsOneWidget,
-              );
-              expect(mapRect.bottom, lessThan(controlsRect.top));
-            }
+            expect(
+              find.byKey(const ValueKey('route-planning-split')),
+              findsNothing,
+            );
+            await _toggleRoutePoints(tester);
+            expect(
+              find.byKey(const ValueKey('route-waypoint-coordinate')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('route-add-waypoint')),
+              findsOneWidget,
+            );
+            final popover = find
+                .ancestor(
+                  of: find.byKey(const ValueKey('route-planning-controls')),
+                  matching: find.byType(ShadDecorator),
+                )
+                .first;
+            final popoverRect = tester.getRect(popover);
+            final toggle = find.byKey(const ValueKey('route-points-toggle'));
+            final toggleRect = tester.getRect(toggle);
+            final screenRect =
+                Offset.zero &
+                (tester.view.physicalSize / tester.view.devicePixelRatio);
+            expect(
+              popoverRect.top - toggleRect.bottom,
+              inInclusiveRange(0, SimSpace.md),
+              reason: 'With room below, points must open beside their trigger.',
+            );
+            expect(popoverRect.left, greaterThanOrEqualTo(screenRect.left));
+            expect(popoverRect.right, lessThanOrEqualTo(screenRect.right));
+            expect(popoverRect.bottom, lessThanOrEqualTo(screenRect.bottom));
+            expect(
+              popoverRect.overlaps(
+                tester.getRect(find.text(tr('sim.create_route'))),
+              ),
+              isFalse,
+            );
+            expect(
+              popoverRect.overlaps(
+                tester.getRect(find.byKey(const ValueKey('route-name'))),
+              ),
+              isFalse,
+            );
+            expect(toggle.hitTestable(), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('route-points-close')).hitTestable(),
+              findsOneWidget,
+            );
+            await tester.tap(toggle);
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('route-waypoint-coordinate')),
+              findsNothing,
+            );
             _expectOfficialDialog(
               tester,
               title: tr('sim.create_route'),
@@ -1588,23 +2514,17 @@ void main() {
         );
         final preview = find.byType(RoutePreview);
         final previewRect = tester.getRect(preview);
-        if (size.width >= 1000) {
-          expect(find.byKey(const ValueKey('route-csv-split')), findsOneWidget);
-          expect(editorRect.right, lessThan(previewRect.left));
-          final viewport = find
-              .ancestor(
-                of: preview,
-                matching: find.byType(SingleChildScrollView),
-              )
-              .first;
-          expect(
-            tester.getRect(viewport).right - previewRect.right,
-            greaterThanOrEqualTo(SimSpace.lg - 1),
-          );
-        } else {
-          expect(find.byKey(const ValueKey('route-csv-split')), findsNothing);
-          expect(editorRect.bottom, lessThan(previewRect.top));
-        }
+        expect(find.byKey(const ValueKey('route-csv-split')), findsNothing);
+        expect(editorRect.bottom, lessThan(previewRect.top));
+        expect(editorRect.left, closeTo(previewRect.left, 1));
+        expect(editorRect.width, closeTo(previewRect.width, 1));
+        final viewport = find
+            .ancestor(of: preview, matching: find.byType(SingleChildScrollView))
+            .first;
+        expect(
+          tester.getRect(viewport).right - previewRect.right,
+          greaterThanOrEqualTo(SimSpace.lg - 1),
+        );
         expect(tester.takeException(), isNull);
       });
     }
@@ -1647,7 +2567,7 @@ void main() {
     'CSV requires explicit WGS84 and distinguishes example from road navigation',
     (tester) async {
       final controller = await _pump(tester, size: const Size(1440, 1000));
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
       await tester.tap(find.text('新增线路').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(tr('sim.routing.csv_tab')));
@@ -1753,7 +2673,8 @@ void main() {
             expect(tester.takeException(), isNull);
             for (final page in [
               'terminals',
-              'routes_tasks',
+              'routes',
+              'tasks',
               'protocol_logs',
               'settings',
             ]) {
@@ -1784,12 +2705,13 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.bySemanticsLabel('Close'));
       await tester.pumpAndSettle();
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
       await tester.tap(find.text('Add route').first);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.bySemanticsLabel('Close'));
       await tester.pumpAndSettle();
+      await _nav(tester, 'tasks');
       await tester.tap(find.text('Add task'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save task'));
@@ -2091,7 +3013,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, size: const Size(1100, 720));
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
       await tester.tap(find.text(tr('sim.create_route')).first);
       await tester.pumpAndSettle();
       await tester.enterText(_input('route-name'), 'Draft route');
@@ -2127,7 +3049,7 @@ void main() {
     'restoring a route draft to its initial value exits without a prompt',
     (tester) async {
       await _pump(tester, size: const Size(1100, 720));
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
       await tester.tap(find.text(tr('sim.create_route')).first);
       await tester.pumpAndSettle();
       await tester.enterText(_input('route-name'), 'Temporary');
@@ -2157,7 +3079,7 @@ void main() {
           await tester.tap(find.byKey(const ValueKey('create-terminal')));
           field = 'terminal-name';
         case 'task':
-          await _nav(tester, 'routes_tasks');
+          await _nav(tester, 'tasks');
           await tester.tap(find.text(tr('sim.create_task')));
           field = 'task-name';
         default:
@@ -2313,8 +3235,9 @@ void main() {
         tester,
         workspace: SimulatorWorkspace(routes: [route]),
       );
-      await _nav(tester, 'routes_tasks');
-      expect(find.byType(TileLayer), findsNothing);
+      await _nav(tester, 'routes');
+      await _openRoutePreview(tester, 'cn');
+      expect(_previewDescendant(TileLayer), findsNothing);
       expect(
         find.byKey(const ValueKey('basemap-setup-required')),
         findsOneWidget,
@@ -2327,7 +3250,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final layers = tester
-          .widgetList<TileLayer>(find.byType(TileLayer))
+          .widgetList<TileLayer>(_previewDescendant(TileLayer))
           .toList();
       expect(layers, hasLength(2));
       expect(layers[0].urlTemplate, contains('/vec_w/wmts?'));
@@ -2344,7 +3267,7 @@ void main() {
       );
       expect(jsonEncode(controller.routes.single.toJson()), original);
       final line = tester
-          .widget<PolylineLayer>(find.byType(PolylineLayer))
+          .widget<PolylineLayer>(_previewDescendant(PolylineLayer))
           .polylines
           .single;
       expect(
@@ -2355,7 +3278,7 @@ void main() {
         controller.workspace.basemap.copyWith(tiandituKey: ''),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(TileLayer), findsNothing);
+      expect(_previewDescendant(TileLayer), findsNothing);
       expect(tester.widget<ShadSwitch>(toggle).value, isTrue);
       expect(controller.workspace.basemap.provider, BasemapProvider.tianditu);
       expect(jsonEncode(controller.routes.single.toJson()), original);
@@ -2372,7 +3295,7 @@ void main() {
         size: const Size(1100, 900),
         planner: planner,
       );
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
       await tester.tap(find.text(tr('sim.create_route')).first);
       await tester.pumpAndSettle();
       expect(
@@ -2549,7 +3472,8 @@ void main() {
         tester,
         workspace: SimulatorWorkspace(routes: [route]),
       );
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
+      await _openRoutePreview(tester, 'r');
       for (final provider in [
         BasemapProvider.openStreetMap,
         BasemapProvider.amap,
@@ -2562,7 +3486,7 @@ void main() {
         );
         await controller.setBasemap(pending);
         await tester.pumpAndSettle();
-        expect(find.byType(TileLayer), findsNothing);
+        expect(_previewDescendant(TileLayer), findsNothing);
         expect(
           find.text(tr('sim.errors.basemap_endpoint_required')),
           findsOneWidget,
@@ -2577,7 +3501,7 @@ void main() {
           );
           await controller.setBasemap(missingKey);
           await tester.pumpAndSettle();
-          expect(find.byType(TileLayer), findsNothing);
+          expect(_previewDescendant(TileLayer), findsNothing);
           expect(
             find.text(tr('sim.errors.basemap_key_required')),
             findsOneWidget,
@@ -2589,7 +3513,7 @@ void main() {
           await controller.setBasemap(ready);
           await tester.pumpAndSettle();
           expect(
-            tester.widget<TileLayer>(find.byType(TileLayer)).urlTemplate,
+            tester.widget<TileLayer>(_previewDescendant(TileLayer)).urlTemplate,
             ready.tileUrl,
           );
           expect(controller.workspace.basemap.tileTemplate, template);
@@ -2606,7 +3530,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(
-            tester.widget<TileLayer>(find.byType(TileLayer)).urlTemplate,
+            tester.widget<TileLayer>(_previewDescendant(TileLayer)).urlTemplate,
             'https://osm.example.com/{z}/{x}/{y}.png',
           );
         }
@@ -2629,15 +3553,22 @@ void main() {
         ),
       ),
     );
-    await _nav(tester, 'routes_tasks');
-    expect(find.byType(FlutterMap), findsOneWidget);
-    final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+    await _nav(tester, 'routes');
+    await _openRoutePreview(tester, 'r');
+    expect(_previewDescendant(FlutterMap), findsOneWidget);
+    final layer = tester.widget<TileLayer>(_previewDescendant(TileLayer));
     expect(layer.urlTemplate, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
     expect(
       layer.tileProvider.headers['User-Agent'],
       contains('com.marks.flutter_jtt808_simulator'),
     );
-    expect(find.text('© OpenStreetMap 贡献者'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _largeRoutePreview(),
+        matching: find.text('© OpenStreetMap 贡献者'),
+      ),
+      findsOneWidget,
+    );
     final toggle = find.byKey(const ValueKey('preview-basemap-enabled'));
     expect(tester.widget<ShadSwitch>(toggle).value, isTrue);
     await tester.ensureVisible(toggle);
@@ -2647,7 +3578,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(controller.workspace.basemap.enabled, isFalse);
-    expect(find.byType(FlutterMap), findsNothing);
+    expect(_previewDescendant(FlutterMap), findsNothing);
+    await _closeRoutePreview(tester);
     await _nav(tester, 'settings');
     expect(
       tester
@@ -2657,9 +3589,10 @@ void main() {
           .value,
       isFalse,
     );
-    await _nav(tester, 'routes_tasks');
+    await _nav(tester, 'routes');
+    await _openRoutePreview(tester, 'r');
     expect(tester.widget<ShadSwitch>(toggle).value, isFalse);
-    expect(find.byType(FlutterMap), findsNothing);
+    expect(_previewDescendant(FlutterMap), findsNothing);
   });
 
   testWidgets(
@@ -2676,8 +3609,9 @@ void main() {
           ),
         ),
       );
-      await _nav(tester, 'routes_tasks');
-      final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+      await _nav(tester, 'routes');
+      await _openRoutePreview(tester, 'r');
+      final layer = tester.widget<TileLayer>(_previewDescendant(TileLayer));
       final tile = TileImage(
         vsync: tester,
         coordinates: const TileCoordinates(790, 294, 12),
@@ -2696,15 +3630,16 @@ void main() {
       );
       await tester.pump();
       await tester.pumpAndSettle();
-      expect(find.byType(FlutterMap), findsNothing);
+      expect(_previewDescendant(FlutterMap), findsNothing);
       expect(controller.workspace.basemap.enabled, isTrue);
       final retry = find.byKey(const ValueKey('retry-basemap'));
       await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
       await tester.tap(retry);
       await tester.pumpAndSettle();
-      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(_previewDescendant(FlutterMap), findsOneWidget);
       expect(
-        tester.widget<TileLayer>(find.byType(TileLayer)).tileProvider,
+        tester.widget<TileLayer>(_previewDescendant(TileLayer)).tileProvider,
         isNot(same(layer.tileProvider)),
       );
       layer.errorTileCallback!(
@@ -2713,7 +3648,7 @@ void main() {
         StackTrace.current,
       );
       await tester.pumpAndSettle();
-      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(_previewDescendant(FlutterMap), findsOneWidget);
       expect(find.byKey(const ValueKey('retry-basemap')), findsNothing);
     },
   );
@@ -2740,7 +3675,6 @@ void main() {
             ),
             routing: RoutePlanningSettings(
               amapKey: seeded ? 'retained-routing-amap' : '',
-              amapAuthorized: seeded,
             ),
           );
           final repository = _MemoryRepository(original);
@@ -2766,6 +3700,11 @@ void main() {
           Future<void> tap(String key) async {
             final button = find.byKey(ValueKey(key));
             await _revealSettings(tester, button);
+            expect(
+              button.hitTestable(),
+              findsOneWidget,
+              reason: 'The settings entry must not cover revealed actions.',
+            );
             await tester.tap(button);
             await tester.pumpAndSettle();
           }
@@ -2773,6 +3712,11 @@ void main() {
           Future<void> chooseBasemap(BasemapProvider provider) async {
             final select = find.byType(ShadSelect<BasemapProvider>);
             await _revealSettings(tester, select);
+            expect(
+              select.hitTestable(),
+              findsOneWidget,
+              reason: 'The settings entry must not cover revealed fields.',
+            );
             await tester.tap(select);
             await tester.pumpAndSettle();
             await tester.tap(
@@ -2871,20 +3815,12 @@ void main() {
             tester.widget<EditableText>(amapInput).controller.text,
             original.routing.amapKey,
           );
-          final authorized = find.byKey(
-            const ValueKey('routing-amap-authorized'),
-          );
-          await _revealSettings(tester, authorized);
           expect(
-            tester.widget<ShadCheckbox>(authorized).value,
-            original.routing.amapAuthorized,
+            find.byKey(const ValueKey('routing-amap-authorized')),
+            findsNothing,
           );
           await tap('save-routing');
           expect(repository.value.routing.amapKey, original.routing.amapKey);
-          expect(
-            repository.value.routing.amapAuthorized,
-            original.routing.amapAuthorized,
-          );
           expect(
             repository.value.routing.osrmUrl,
             RoutePlanningSettings.fossgisDemoUrl,
@@ -2947,6 +3883,11 @@ void main() {
             final select = find.byType(ShadSelect<BasemapProvider>);
             await tester.ensureVisible(select);
             await tester.pumpAndSettle();
+            expect(
+              select.hitTestable(),
+              findsOneWidget,
+              reason: 'The settings entry must not cover revealed fields.',
+            );
             await tester.tap(select);
             await tester.pumpAndSettle();
             await tester.tap(find.text(text).last);
@@ -3059,10 +4000,6 @@ void main() {
             _basemapInput('basemap-tile-url'),
             'http://tiles.example.com/{z}/{x}/{y}.png',
           );
-          await tester.enterText(
-            _basemapInput('basemap-custom-attribution'),
-            '© Test source',
-          );
           await save();
           expect(controller.workspace.basemap.provider, BasemapProvider.custom);
           expect(
@@ -3086,6 +4023,8 @@ void main() {
             BasemapCoordinates.gcj02,
           );
           expect(controller.workspace.basemap.customUrl, customUrl);
+          expect(controller.workspace.basemap.customAttribution, isEmpty);
+          expect(controller.workspace.basemap.configurationKey, isNull);
           expect(controller.workspace.basemap.amapUrl, amapUrl);
           expect(controller.workspace.basemap.baiduUrl, baiduUrl);
           await tester.pump(const Duration(seconds: 8));
@@ -3123,7 +4062,8 @@ void main() {
         tester,
         workspace: SimulatorWorkspace(routes: [route]),
       );
-      await _nav(tester, 'routes_tasks');
+      await _nav(tester, 'routes');
+      await _openRoutePreview(tester, 'r');
       await controller.setBasemap(
         const BasemapSettings(
           provider: BasemapProvider.amap,
@@ -3132,7 +4072,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final polyline = tester
-          .widget<PolylineLayer>(find.byType(PolylineLayer))
+          .widget<PolylineLayer>(_previewDescendant(PolylineLayer))
           .polylines
           .single;
       expect(
@@ -3142,7 +4082,13 @@ void main() {
         ),
       );
       expect(jsonEncode(controller.routes.single.toJson()), original);
-      expect(find.text('© 高德地图'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _largeRoutePreview(),
+          matching: find.text('© 高德地图'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
