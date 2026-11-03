@@ -237,13 +237,10 @@ class _TasksPageState extends State<TasksPage> {
                             (cardMinWidth + spacing))
                         .floor()
                         .clamp(1, tasks.length);
-                final cardWidth = columns == 1
-                    ? constraints.maxWidth
-                    : math.min(
-                        cardMaxWidth,
-                        (constraints.maxWidth - spacing * (columns - 1)) /
-                            columns,
-                      );
+                final cardWidth = math.min(
+                  cardMaxWidth,
+                  (constraints.maxWidth - spacing * (columns - 1)) / columns,
+                );
                 return Wrap(
                   key: const ValueKey('tasks-wrap'),
                   spacing: spacing,
@@ -300,8 +297,11 @@ class _TasksPageState extends State<TasksPage> {
         ),
       ],
     );
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
+    final actions = Wrap(
+      spacing: SimSpace.sm,
+      runSpacing: SimSpace.xs,
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         ShadButton.ghost(
           key: ValueKey('task-details-${task.id}'),
@@ -318,7 +318,7 @@ class _TasksPageState extends State<TasksPage> {
             tr(expanded ? 'sim.task_details_hide' : 'sim.task_details'),
           ),
         ),
-        _taskMenu(context, task),
+        ..._taskActions(context, task),
       ],
     );
     return ShadCard(
@@ -328,6 +328,7 @@ class _TasksPageState extends State<TasksPage> {
       radius: AppBorders.card,
       padding: EdgeInsets.zero,
       shadows: const [],
+      columnCrossAxisAlignment: CrossAxisAlignment.stretch,
       child: Padding(
         padding: EdgeInsets.all(SimSpace.md),
         child: LayoutBuilder(
@@ -485,56 +486,34 @@ class _TasksPageState extends State<TasksPage> {
     ),
   );
 
-  Widget _taskMenu(BuildContext context, DriveTask task) {
+  List<Widget> _taskActions(BuildContext context, DriveTask task) {
     final c = widget.controller;
     final phase = c.taskRuntimes[task.id]?.phase ?? TaskPhase.stopped;
     final busy = phase == TaskPhase.running || phase == TaskPhase.paused;
-    final controlSize =
-        DesktopWindowService.isSupported ||
-            MediaQuery.sizeOf(context).width >= 600
-        ? 32.0
-        : 44.0;
-    return ShadMenubar(
-      padding: EdgeInsets.zero,
-      border: ShadBorder.none,
-      items: [
-        ShadMenubarItem(
-          height: controlSize,
-          size: ShadButtonSize.sm,
-          variant: ShadButtonVariant.outline,
-          buttonPadding: EdgeInsets.symmetric(horizontal: SimSpace.md),
-          anchor: const ShadAnchorAuto(
-            targetAnchor: Alignment.bottomRight,
-            followerAnchor: Alignment.topRight,
-            offset: Offset(0, 4),
-          ),
-          items: [
-            ShadContextMenuItem(
-              enabled: !busy,
-              onPressed: () => showTaskEditor(context, c, task),
-              child: Text(tr('sim.edit_task')),
-            ),
-            ShadContextMenuItem(
-              onPressed: () async {
-                if (await simConfirm(
-                      context,
-                      title: tr('sim.delete_task'),
-                      body: tr(
-                        'sim.delete_named',
-                        namedArgs: {'name': task.name},
-                      ),
-                      destructive: true,
-                    ) &&
-                    context.mounted) {
-                  await simRun(context, () => c.deleteTask(task.id));
-                }
-              },
-              child: Text(tr('sim.delete_task')),
-            ),
-          ],
-          child: Text(tr('sim.actions')),
-        ),
-      ],
-    );
+    return [
+      ShadButton.outline(
+        size: ShadButtonSize.sm,
+        onPressed: busy ? null : () => showTaskEditor(context, c, task),
+        child: Text(tr('sim.edit_task')),
+      ),
+      ShadButton.destructive(
+        size: ShadButtonSize.sm,
+        onPressed: () async {
+          if (await simConfirm(
+                context,
+                title: tr('sim.delete_task'),
+                body: tr(
+                  'sim.delete_named',
+                  namedArgs: {'name': task.name},
+                ),
+                destructive: true,
+              ) &&
+              context.mounted) {
+            await simRun(context, () => c.deleteTask(task.id));
+          }
+        },
+        child: Text(tr('sim.delete_task')),
+      ),
+    ];
   }
 }

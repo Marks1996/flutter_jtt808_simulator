@@ -1175,6 +1175,18 @@ void main() {
         final evening = find.byKey(const ValueKey('task-card-evening'));
         expect(tester.widget(morning), isA<ShadCard>());
         expect(tester.widget(evening), isA<ShadCard>());
+        expect(
+          find.descendant(of: morning, matching: find.byType(ShadMenubar)),
+          findsNothing,
+        );
+        for (final card in [morning, evening]) {
+          for (final label in ['sim.edit_task', 'sim.delete_task']) {
+            expect(
+              find.descendant(of: card, matching: find.text(tr(label))),
+              findsOneWidget,
+            );
+          }
+        }
 
         for (final (card, routeId, taskName) in [
           (morning, 'harbor-route', 'Morning commute'),
@@ -1264,6 +1276,20 @@ void main() {
           'harbor-route',
         );
         await _closeRoutePreview(tester);
+
+        final search = find.descendant(
+          of: find.byKey(const ValueKey('task-search')),
+          matching: find.byType(EditableText),
+        );
+        await tester.ensureVisible(search);
+        await tester.enterText(search, 'Morning commute');
+        await tester.pumpAndSettle();
+        expect(evening, findsNothing);
+        expect(
+          tester.getSize(morning).width,
+          lessThanOrEqualTo(480),
+          reason: 'A single matching task retains its compact card width.',
+        );
         expect(tester.takeException(), isNull);
       },
     );
