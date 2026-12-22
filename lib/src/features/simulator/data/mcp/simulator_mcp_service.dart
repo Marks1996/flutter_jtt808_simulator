@@ -176,7 +176,7 @@ class SimulatorMcpService extends ChangeNotifier {
 
   McpServer _buildMcpServer() {
     final server = McpServer(
-      const Implementation(name: 'flutter-jtt808-simulator', version: '1.1.0'),
+      const Implementation(name: 'flutter-jtt808-simulator', version: '1.1.1'),
       options: const McpServerOptions(
         capabilities: ServerCapabilities(tools: ServerCapabilitiesTools()),
       ),

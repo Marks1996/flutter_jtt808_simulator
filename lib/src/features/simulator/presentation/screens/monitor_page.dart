@@ -323,12 +323,23 @@ class _MonitorPageState extends State<MonitorPage> {
                 child: Text(tr('sim.stop')),
               ),
               SimIconButton(
+                key: ValueKey('monitor-delete-${task.id}'),
                 tooltip: tr('sim.delete_task'),
                 icon: const Icon(Icons.delete_outline, size: 18),
-                onPressed: () => simRun(
-                  context,
-                  () => c.deleteTerminal(terminal.id),
-                ),
+                onPressed: () async {
+                  if (await simConfirm(
+                        context,
+                        title: tr('sim.delete_task'),
+                        body: tr(
+                          'sim.delete_named',
+                          namedArgs: {'name': task.name},
+                        ),
+                        destructive: true,
+                      ) &&
+                      context.mounted) {
+                    await simRun(context, () => c.deleteTask(task.id));
+                  }
+                },
               ),
             ],
           ),

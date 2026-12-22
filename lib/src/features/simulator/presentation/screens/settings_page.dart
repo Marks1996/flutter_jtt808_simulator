@@ -6,6 +6,7 @@ import '../../../../shared/widgets/desktop_window_frame.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../providers/simulator_provider.dart';
+import '../widgets/app_update_card.dart';
 import '../widgets/basemap_settings_form.dart';
 import '../widgets/mcp_settings_form.dart';
 import '../widgets/routing_settings_form.dart';
@@ -162,6 +163,7 @@ class SettingsPage extends StatelessWidget {
           ],
         ),
       ),
+      const AppUpdateCard(),
       SimPanel(
         child: SimExpansion(
           key: const PageStorageKey('settings-about-protocol'),

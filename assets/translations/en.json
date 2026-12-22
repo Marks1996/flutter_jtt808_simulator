@@ -598,6 +598,33 @@
       "invalid_mcp_token": "MCP token must not contain whitespace.",
       "invalid_message_id": "Message ID must be a valid 16-bit hex value (0x0000–0xFFFF).",
       "operation_failed": "The action could not finish. Check input, connection, and system permissions, then retry. Protocol diagnostics are available in the log."
+    },
+    "update": {
+      "title": "App updates",
+      "current_version": "Current version: {version}",
+      "hint": "Check GitHub Releases on demand. The app never checks automatically on startup.",
+      "check": "Check for updates",
+      "checking": "Checking…",
+      "view": "View update",
+      "available_banner": "New version {version} is available. Open details for notes and downloads.",
+      "up_to_date": "You are up to date ({version}).",
+      "dialog_title": "Update available: {version}",
+      "version_compare": "Current {current} → Latest {latest}",
+      "published_at": "Published: {date}",
+      "recommended_asset": "Recommended download: {name} ({size})",
+      "release_notes": "Release notes",
+      "no_notes": "No release notes were provided.",
+      "download": "Download",
+      "open_release": "Open release page",
+      "later": "Later",
+      "errors": {
+        "no_release": "No published stable release was found yet.",
+        "rate_limited": "GitHub API rate limit reached. Try again later.",
+        "network": "Failed to check for updates. Verify your network connection and retry.",
+        "invalid_response": "Could not parse release information. Visit the GitHub Releases page directly.",
+        "invalid_url": "The download URL failed validation and was blocked.",
+        "open_failed": "Could not open the browser. Visit GitHub Releases manually."
+      }
     }
   }
 }

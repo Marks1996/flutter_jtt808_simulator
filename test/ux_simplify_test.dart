@@ -485,6 +485,53 @@ void main() {
     },
   );
 
+  testWidgets('deleting a trip in monitor keeps the terminal device', (
+    tester,
+  ) async {
+    final seededRoute = RouteCsv.parse(
+      RouteCsv.example,
+      id: 'r-del',
+      name: '保留设备线路',
+    );
+    const seededTerminal = TerminalConfig(
+      id: 't-del',
+      name: '需保留的设备',
+      host: '127.0.0.1',
+      port: 7100,
+      phone: '013800138099',
+      terminalId: 'KEEP001',
+      plate: '京A99999',
+    );
+    const seededTask = DriveTask(
+      id: 'task-del',
+      name: '待删除行程',
+      terminalId: 't-del',
+      routeId: 'r-del',
+    );
+
+    final controller = await _pumpApp(
+      tester,
+      workspace: SimulatorWorkspace(
+        routes: [seededRoute],
+        terminals: const [seededTerminal],
+        tasks: const [seededTask],
+        basemap: const BasemapSettings(enabled: false),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('nav-monitor')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('monitor-delete-task-del')));
+    await tester.pumpAndSettle();
+    // Confirm deletion dialog.
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    expect(controller.tasks, isEmpty);
+    expect(controller.terminals, hasLength(1));
+    expect(controller.terminals.single.id, 't-del');
+  });
+
   testWidgets('mobile viewport renders all primary pages without overflow', (
     tester,
   ) async {

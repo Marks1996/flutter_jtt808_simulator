@@ -598,6 +598,33 @@
       "invalid_mcp_token": "MCP Token 不能包含空白字符。",
       "invalid_message_id": "消息 ID 须为有效的 16 位十六进制值（0x0000–0xFFFF）。",
       "operation_failed": "操作未完成。请检查输入、连接与系统权限后重试；具体协议诊断可在日志中查看。"
+    },
+    "update": {
+      "title": "应用更新",
+      "current_version": "当前版本：{version}",
+      "hint": "按需检查 GitHub Releases 最新正式版；启动时不会自动联网。",
+      "check": "检查更新",
+      "checking": "检查中…",
+      "view": "查看更新",
+      "available_banner": "发现新版本 {version}，点击查看更新说明与下载链接。",
+      "up_to_date": "当前已是最新版本（{version}）。",
+      "dialog_title": "发现新版本 {version}",
+      "version_compare": "当前 {current} → 最新 {latest}",
+      "published_at": "发布时间：{date}",
+      "recommended_asset": "推荐安装包：{name}（{size}）",
+      "release_notes": "更新说明",
+      "no_notes": "本次发布未填写更新说明。",
+      "download": "立即下载",
+      "open_release": "打开发布页",
+      "later": "稍后",
+      "errors": {
+        "no_release": "仓库暂无已发布的正式版本。",
+        "rate_limited": "GitHub API 请求频率受限，请稍后再试。",
+        "network": "检查更新失败，请检查网络连接后重试。",
+        "invalid_response": "返回的版本信息无法解析，请前往 Release 页面查看。",
+        "invalid_url": "下载链接校验未通过，已阻止打开。",
+        "open_failed": "无法打开系统浏览器，请手动访问 GitHub Releases。"
+      }
     }
   }
 }
