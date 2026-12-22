@@ -14,14 +14,17 @@ const _url = 'https://tiles.example.com/{z}/{x}/{y}.png?token=local-test';
 void main() {
   group('basemap settings', () {
     test(
-      'new and legacy workspaces enable domestic Tianditu pending Key setup',
+      'new and legacy workspaces enable public keyless Amap basemap by default',
       () {
         final fresh = SimulatorWorkspace();
         expect(fresh.basemap.enabled, isTrue);
-        expect(fresh.basemap.provider, BasemapProvider.tianditu);
-        expect(fresh.basemap.tiandituKey, isEmpty);
+        expect(fresh.basemap.provider, BasemapProvider.amap);
+        expect(fresh.basemap.amapUrl, BasemapSettings.publicAmapUrl);
         expect(fresh.basemap.validationKey, isNull);
-        expect(fresh.basemap.configurationKey, 'tianditu_key_required');
+        expect(fresh.basemap.configurationKey, isNull);
+        expect(BasemapSource(fresh.basemap).urlTemplates, [
+          BasemapSettings.publicAmapUrl,
+        ]);
         final old = fresh.toJson()..remove('basemap');
         expect(SimulatorWorkspace.fromJson(old).basemap, fresh.basemap);
         expect(fresh.copyWith(theme: 'dark').basemap, fresh.basemap);
@@ -82,7 +85,10 @@ void main() {
     test(
       'Tianditu uses official vector and labels WMTS layers with own Key',
       () {
-        const settings = BasemapSettings(tiandituKey: 'test-Key_123');
+        const settings = BasemapSettings(
+          provider: BasemapProvider.tianditu,
+          tiandituKey: 'test-Key_123',
+        );
         const source = BasemapSource(settings);
         expect(source.urlTemplates, [
           settings.tiandituUrl('vec'),
@@ -129,7 +135,7 @@ void main() {
     test(
       'empty Tianditu Key persists but creates no usable source; malformed Keys fail',
       () {
-        const settings = BasemapSettings();
+        const settings = BasemapSettings(provider: BasemapProvider.tianditu);
         expect(BasemapSettings.fromJson(settings.toJson()), settings);
         expect(const BasemapSource(settings).urlTemplates, isEmpty);
         for (final key in ['bad key', 'key&other=value', '{key}', 'key/part']) {
@@ -151,7 +157,7 @@ void main() {
         for (final provider in BasemapProvider.values.where(
           (provider) => provider != BasemapProvider.tianditu,
         )) {
-          final settings = BasemapSettings(provider: provider);
+          final settings = BasemapSettings(provider: provider, amapUrl: '');
           expect(settings.validationKey, isNull);
           expect(settings.configurationKey, 'basemap_endpoint_required');
           expect(BasemapSettings.fromJson(settings.toJson()), settings);
@@ -409,7 +415,13 @@ void main() {
     test(
       'selects provider conversion without mutating route or protocol data',
       () {
-        expect(basemapCoordinates(point, const BasemapSettings()), point);
+        expect(
+          basemapCoordinates(
+            point,
+            const BasemapSettings(provider: BasemapProvider.tianditu),
+          ),
+          point,
+        );
         expect(
           basemapCoordinates(
             point,

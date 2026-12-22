@@ -318,6 +318,34 @@ class ParametersChanged extends ClientEvent {
   final Map<int, List<int>> parameters;
 }
 
+/// 单路 JT/T 1078 实时视频流状态快照（供 UI 与控制器使用，不耦合传输层实现）。
+class VideoStreamSnapshot {
+  const VideoStreamSnapshot({
+    required this.channelId,
+    required this.serverIp,
+    required this.tcpPort,
+    required this.streamType,
+    required this.phase,
+    this.packetsSent = 0,
+    this.bytesSent = 0,
+    this.error = '',
+  });
+
+  final int channelId;
+  final String serverIp;
+  final int tcpPort;
+  final int streamType;
+  final String phase;
+  final int packetsSent;
+  final int bytesSent;
+  final String error;
+}
+
+class VideoStreamsChanged extends ClientEvent {
+  const VideoStreamsChanged(this.streams);
+  final List<VideoStreamSnapshot> streams;
+}
+
 /// Great-circle distance in kilometres; coordinates are never converted silently.
 double distanceBetween(LocationFix a, LocationFix b) {
   const radians = math.pi / 180;

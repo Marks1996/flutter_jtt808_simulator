@@ -56,7 +56,7 @@ class HttpRoutePlanner implements RoutePlanner {
           extra: {'privateRequest': true},
           followRedirects: false,
         );
-        late final Response<Object?> response;
+        final List<RouteWaypoint> points;
         if (settings.provider == RoutingProvider.osrm) {
           final base = settings.osrmUrl.replaceFirst(RegExp(r'/+$'), '');
           if (settings.usesPublicOsrm) {
@@ -76,7 +76,7 @@ class HttpRoutePlanner implements RoutePlanner {
                     '${p.longitude.toStringAsFixed(6)},${p.latitude.toStringAsFixed(6)}',
               )
               .join(';');
-          response = await client.get<Object?>(
+          final response = await client.get<Object?>(
             '$base/route/v1/driving/$coordinates',
             queryParameters: {
               'overview': 'full',
@@ -87,40 +87,20 @@ class HttpRoutePlanner implements RoutePlanner {
             options: options,
             cancelToken: token,
           );
-        } else {
-          String coordinate(RouteWaypoint point) {
-            final gcj = wgs84ToGcj02(LatLng(point.latitude, point.longitude));
-            return '${gcj.longitude.toStringAsFixed(6)},${gcj.latitude.toStringAsFixed(6)}';
+          if (cancellation.isCancelled) {
+            throw const UnknownFailure('routing_cancelled');
           }
-
-          response = await client.get<Object?>(
-            'https://restapi.amap.com/v5/direction/driving',
-            queryParameters: {
-              'key': settings.amapKey,
-              'origin': coordinate(waypoints.first),
-              'destination': coordinate(waypoints.last),
-              if (waypoints.length > 2)
-                'waypoints': waypoints
-                    .sublist(1, waypoints.length - 1)
-                    .map(coordinate)
-                    .join(';'),
-              'strategy': '32',
-              'show_fields': 'polyline',
-            },
+          points = _osrm(_decodeJsonMap(response.data));
+        } else {
+          points = await _requestAmap(
+            client: client,
+            settings: settings,
+            waypoints: waypoints,
             options: options,
-            cancelToken: token,
+            token: token,
+            cancellation: cancellation,
           );
         }
-        if (cancellation.isCancelled) {
-          throw const UnknownFailure('routing_cancelled');
-        }
-        final data = response.data is String
-            ? jsonDecode(response.data! as String)
-            : response.data;
-        final json = Map<String, Object?>.from(data as Map);
-        final points = settings.provider == RoutingProvider.osrm
-            ? _osrm(json)
-            : _amap(json);
         if (points.length < 2 || points.every((p) => p == points.first)) {
           throw const ServerFailure('routing_no_route');
         }
@@ -147,6 +127,94 @@ class HttpRoutePlanner implements RoutePlanner {
     operation: 'Plan driving route',
     context: {'provider': settings.provider.name},
   );
+
+  Map<String, Object?> _decodeJsonMap(Object? raw) {
+    final data = raw is String ? jsonDecode(raw) : raw;
+    return Map<String, Object?>.from(data as Map);
+  }
+
+  Future<List<RouteWaypoint>> _requestAmap({
+    required Dio client,
+    required RoutePlanningSettings settings,
+    required List<RouteWaypoint> waypoints,
+    required Options options,
+    required CancelToken token,
+    required RoutePlanningCancellation cancellation,
+  }) async {
+    // Amap driving v5 does not reliably route when origin == destination;
+    // split closed loops into outbound (first -> last stop) and return leg.
+    final isClosed = waypoints.length >= 3 && waypoints.first == waypoints.last;
+    if (!isClosed) {
+      return _requestAmapLeg(
+        client: client,
+        settings: settings,
+        waypoints: waypoints,
+        options: options,
+        token: token,
+        cancellation: cancellation,
+      );
+    }
+    final outbound = await _requestAmapLeg(
+      client: client,
+      settings: settings,
+      waypoints: waypoints.sublist(0, waypoints.length - 1),
+      options: options,
+      token: token,
+      cancellation: cancellation,
+    );
+    final returnLeg = await _requestAmapLeg(
+      client: client,
+      settings: settings,
+      waypoints: [waypoints[waypoints.length - 2], waypoints.first],
+      options: options,
+      token: token,
+      cancellation: cancellation,
+    );
+    final combined = <RouteWaypoint>[];
+    for (final point in outbound) {
+      _append(combined, point);
+    }
+    for (final point in returnLeg) {
+      _append(combined, point);
+    }
+    return combined;
+  }
+
+  Future<List<RouteWaypoint>> _requestAmapLeg({
+    required Dio client,
+    required RoutePlanningSettings settings,
+    required List<RouteWaypoint> waypoints,
+    required Options options,
+    required CancelToken token,
+    required RoutePlanningCancellation cancellation,
+  }) async {
+    String coordinate(RouteWaypoint point) {
+      final gcj = wgs84ToGcj02(LatLng(point.latitude, point.longitude));
+      return '${gcj.longitude.toStringAsFixed(6)},${gcj.latitude.toStringAsFixed(6)}';
+    }
+
+    final response = await client.get<Object?>(
+      'https://restapi.amap.com/v5/direction/driving',
+      queryParameters: {
+        'key': settings.amapKey,
+        'origin': coordinate(waypoints.first),
+        'destination': coordinate(waypoints.last),
+        if (waypoints.length > 2)
+          'waypoints': waypoints
+              .sublist(1, waypoints.length - 1)
+              .map(coordinate)
+              .join(';'),
+        'strategy': '32',
+        'show_fields': 'polyline',
+      },
+      options: options,
+      cancelToken: token,
+    );
+    if (cancellation.isCancelled) {
+      throw const UnknownFailure('routing_cancelled');
+    }
+    return _amap(_decodeJsonMap(response.data));
+  }
 
   List<RouteWaypoint> _osrm(Map<String, Object?> json) {
     if (['NoRoute', 'NoSegment'].contains(json['code'])) {

@@ -108,8 +108,7 @@ class _RoutePlanningPanelState extends ConsumerState<RoutePlanningPanel> {
               size: ShadButtonSize.sm,
               enabled:
                   widget.enabled &&
-                  (_selected != null ||
-                      points.length < RoutePlanMetadata.maxWaypoints),
+                  (_selected != null || points.length < draft.maxWaypoints),
               onPressed: _enter,
               child: Text(
                 tr(
@@ -166,8 +165,10 @@ class _RoutePlanningPanelState extends ConsumerState<RoutePlanningPanel> {
                         Text(
                           tr(
                             i == 0
-                                ? 'sim.routing.origin'
-                                : i == points.length - 1
+                                ? (draft.closed && points.length >= 2
+                                      ? 'sim.routing.loop_origin'
+                                      : 'sim.routing.origin')
+                                : i == points.length - 1 && !draft.closed
                                 ? 'sim.routing.destination'
                                 : 'sim.routing.stop',
                             namedArgs: {'number': '${i + 1}'},
@@ -404,6 +405,60 @@ class _RoutePlanningPanelState extends ConsumerState<RoutePlanningPanel> {
                                   ),
                                 ),
                               ),
+                              ShadTooltip(
+                                builder: (_) => Text(
+                                  tr(
+                                    !draft.closed && !draft.canCloseLoop
+                                        ? 'sim.routing.closed_loop_limit'
+                                        : 'sim.routing.closed_loop_hint',
+                                  ),
+                                ),
+                                child: ShadButton.outline(
+                                  key: const ValueKey('toggle-closed-loop'),
+                                  height: 0,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: SimSpace.ms,
+                                    vertical: SimSpace.sm,
+                                  ),
+                                  backgroundColor: draft.closed
+                                      ? context.colors.primary.withValues(
+                                          alpha: .16,
+                                        )
+                                      : null,
+                                  foregroundColor: draft.closed
+                                      ? context.colors.primary
+                                      : null,
+                                  decoration: draft.closed
+                                      ? ShadDecoration(
+                                          disableSecondaryBorder: true,
+                                          border: ShadBorder.all(
+                                            color: context.colors.primary,
+                                            width: 1,
+                                            radius: SimStyle.controlRadius,
+                                            padding: EdgeInsets.zero,
+                                          ),
+                                        )
+                                      : null,
+                                  enabled:
+                                      widget.enabled &&
+                                      (draft.closed || draft.canCloseLoop),
+                                  onPressed: () =>
+                                      draft.setClosed(!draft.closed),
+                                  leading: const Icon(Icons.loop, size: 14),
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: buttonTextWidth,
+                                    ),
+                                    child: Text(
+                                      tr(
+                                        draft.closed
+                                            ? 'sim.routing.closed_loop_on'
+                                            : 'sim.routing.closed_loop',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                               ShadButton(
                                 key: const ValueKey('plan-route'),
                                 height: 0,
@@ -487,14 +542,14 @@ class _RoutePlanningPanelState extends ConsumerState<RoutePlanningPanel> {
               waypoints: points,
               selected: _selected,
               geometry: result?.points ?? const [],
+              closed: draft.closed,
               enabled: widget.enabled,
               toolbar: toolbar,
               height: mapHeight,
               // At capacity, only adding is blocked; selected markers remain
               // replaceable without opening the point-management popover.
               canPick:
-                  _selected != null ||
-                  points.length < RoutePlanMetadata.maxWaypoints,
+                  _selected != null || points.length < draft.maxWaypoints,
               onSelected: _select,
               onPicked: _pick,
             ),

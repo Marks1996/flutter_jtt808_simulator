@@ -1,13 +1,15 @@
 import 'package:flutter_jtt808_simulator/src/imports/core_imports.dart';
 import 'package:flutter_jtt808_simulator/src/imports/packages_imports.dart';
+import 'features/simulator/presentation/providers/mcp_provider.dart';
 import 'features/simulator/presentation/providers/simulator_provider.dart';
-import 'shared/widgets/desktop_window_frame.dart';
 
 class App extends ConsumerWidget {
   const App({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Keep the embedded MCP server synchronized with workspace settings.
+    ref.listen<SimulatorMcpService>(simulatorMcpProvider, (_, _) {});
     final preference = ref.watch(simulatorProvider).workspace.theme;
     final mode = switch (preference) {
       'light' => ThemeMode.light,

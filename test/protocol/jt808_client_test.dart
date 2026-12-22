@@ -731,6 +731,29 @@ void main() {
       expect(events.whereType<LogEmitted>().any((e) => e.log.isError), isTrue);
     },
   );
+
+  test(
+    'sendMessage auto-frames custom messages with escaping and checksum',
+    () async {
+      final client = create(authCode: 'saved');
+      await expectLater(client.sendMessage(0x0900, [1, 2]), throwsStateError);
+
+      final peer = await _online(platform, client);
+      final sentEmpty = await client.sendMessage(0x0002);
+      final emptyFrame = await peer.next(0x0002);
+      expect(emptyFrame.sequence, sentEmpty.sequence);
+      expect(emptyFrame.body, isEmpty);
+
+      final payload = [0x7e, 0x7d, 0x01, 0x02];
+      final sentCustom = await client.sendMessage(0x0900, payload);
+      final customFrame = await peer.next(0x0900);
+      expect(customFrame.phone, client.config.phone);
+      expect(customFrame.sequence, sentCustom.sequence);
+      expect(customFrame.body, payload);
+      expect(sentCustom.hex.startsWith('7E '), isTrue);
+      expect(sentCustom.hex.endsWith(' 7E'), isTrue);
+    },
+  );
 }
 
 List<int> _dword(int value) => (Jt808Writer()..dword(value)).toBytes();

@@ -7,18 +7,21 @@ enum BasemapCoordinates { wgs84, gcj02 }
 class BasemapSettings extends Equatable {
   const BasemapSettings({
     this.enabled = true,
-    this.provider = BasemapProvider.tianditu,
+    this.provider = BasemapProvider.amap,
     this.tiandituKey = '',
     this.amapKey = '',
     this.baiduKey = '',
     this.osmUrl = '',
-    this.amapUrl = '',
+    this.amapUrl = publicAmapUrl,
     this.baiduUrl = '',
     this.customUrl = '',
     this.customAttribution = '',
     this.customCoordinates = BasemapCoordinates.wgs84,
   });
 
+  /// 公开免 Key 的高德标准中文路网瓦片地址（GCJ-02），开箱即用，适用于本地开发调试。
+  static const publicAmapUrl =
+      'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
   static const legacyOsmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   // The public imagery service was checked with real Beijing image tiles at
   // zooms 12, 14, 16 and 19. Access is still subject to Esri's service terms.

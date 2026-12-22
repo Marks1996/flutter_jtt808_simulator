@@ -1,0 +1,28 @@
+name: camera_h264_stream
+description: Capture camera video and emit hardware-encoded H.264 Annex-B frames for real-time streaming.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.marks.camera_h264_stream
+        pluginClass: CameraH264StreamPlugin
+      ios:
+        pluginClass: CameraH264StreamPlugin
+      macos:
+        pluginClass: CameraH264StreamPlugin

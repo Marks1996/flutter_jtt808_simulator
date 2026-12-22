@@ -4,13 +4,18 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 import '../providers/simulator_provider.dart';
-import '../widgets/route_editor.dart';
 import '../widgets/route_preview.dart';
 import '../widgets/sim_ui.dart';
+import 'route_builder_page.dart';
 
 class RoutesPage extends StatefulWidget {
-  const RoutesPage({super.key, required this.controller});
+  const RoutesPage({
+    super.key,
+    required this.controller,
+    this.onStartTrip,
+  });
   final SimulatorController controller;
+  final ValueChanged<String>? onStartTrip;
 
   @override
   State<RoutesPage> createState() => _RoutesPageState();
@@ -18,11 +23,27 @@ class RoutesPage extends StatefulWidget {
 
 class _RoutesPageState extends State<RoutesPage> {
   final _search = TextEditingController();
+  bool _building = false;
+  DriveRoute? _editingRoute;
 
   @override
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  void _openBuilder([DriveRoute? route]) {
+    setState(() {
+      _building = true;
+      _editingRoute = route;
+    });
+  }
+
+  void _closeBuilder() {
+    setState(() {
+      _building = false;
+      _editingRoute = null;
+    });
   }
 
   List<DriveRoute> _matchingRoutes() {
@@ -34,16 +55,24 @@ class _RoutesPageState extends State<RoutesPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_building) {
+      return RouteBuilderPage(
+        controller: widget.controller,
+        route: _editingRoute,
+        onClose: _closeBuilder,
+      );
+    }
     final routes = _matchingRoutes();
     return SimPage(
       title: tr('sim.routes'),
       subtitle: tr('sim.routes_subtitle'),
       actions: [
         SimButton(
+          key: const ValueKey('create-route'),
           label: tr('sim.create_route'),
           primary: true,
           icon: Icons.add,
-          onPressed: () => showRouteEditor(context, widget.controller),
+          onPressed: () => _openBuilder(),
         ),
       ],
       children: [
@@ -90,6 +119,35 @@ class _RoutesPageState extends State<RoutesPage> {
             ? SimEmpty(
                 title: tr('sim.no_routes'),
                 message: tr('sim.no_routes_hint'),
+                action: Wrap(
+                  spacing: SimSpace.sm,
+                  runSpacing: SimSpace.sm,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    SimButton(
+                      key: const ValueKey('routes-empty-create'),
+                      label: tr('sim.create_route'),
+                      primary: true,
+                      icon: Icons.add_location_alt_outlined,
+                      onPressed: () => _openBuilder(),
+                    ),
+                    SimButton(
+                      key: const ValueKey('routes-empty-sample'),
+                      label: tr('sim.add_sample_route'),
+                      icon: Icons.bolt_outlined,
+                      onPressed: () => simRun(
+                        context,
+                        () => c.saveRoute(
+                          RouteCsv.parse(
+                            RouteCsv.example,
+                            id: c.newId(),
+                            name: tr('sim.sample_route_name'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               )
             : SimEmpty(
                 title: tr('sim.no_matching_routes'),
@@ -256,28 +314,29 @@ class _RoutesPageState extends State<RoutesPage> {
                 spacing: SimSpace.sm,
                 runSpacing: SimSpace.xs,
                 children: [
+                  if (widget.onStartTrip != null)
+                    ShadButton(
+                      key: ValueKey('route-start-trip-${route.id}'),
+                      size: ShadButtonSize.sm,
+                      onPressed: () => widget.onStartTrip!(route.id),
+                      child: Text(tr('sim.start_trip')),
+                    ),
                   ShadButton.outline(
                     size: ShadButtonSize.sm,
-                    onPressed: busy
-                        ? null
-                        : () => showRouteEditor(
-                            context,
-                            widget.controller,
-                            route,
-                          ),
+                    onPressed: busy ? null : () => _openBuilder(route),
                     child: Text(tr('sim.edit_route')),
                   ),
                   ShadTooltip(
                     builder: (_) => Text(
                       tr(
-                        taskCount > 0
+                        busy
                             ? 'sim.errors.route_in_use'
                             : 'sim.delete_route',
                       ),
                     ),
                     child: ShadButton.destructive(
                       size: ShadButtonSize.sm,
-                      onPressed: taskCount > 0
+                      onPressed: busy
                           ? null
                           : () => _deleteRoute(context, route),
                       child: Text(tr('sim.delete_route')),

@@ -70,6 +70,7 @@ class _DeferredAdapter extends _Adapter {
 }
 
 class _PendingPlanner implements RoutePlanner {
+  final waypointLists = <List<RouteWaypoint>>[];
   final requests =
       <
         ({
@@ -84,9 +85,38 @@ class _PendingPlanner implements RoutePlanner {
     required RoutePlanningCancellation cancellation,
   }) {
     final result = Completer<Either<Failure, PlannedRoute>>();
+    waypointLists.add(List.of(waypoints));
     requests.add((cancellation: cancellation, result: result));
     return result.future;
   }
+}
+
+class _QueueAdapter implements HttpClientAdapter {
+  _QueueAdapter(this.replies, {this.onRequest});
+  final List<Object?> replies;
+  final void Function(int index, RequestOptions options)? onRequest;
+  final requests = <RequestOptions>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final index = requests.length;
+    requests.add(options);
+    onRequest?.call(index, options);
+    return ResponseBody.fromString(
+      jsonEncode(replies[index]),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 Object _osrm(List<List<num>> coordinates) => {
@@ -137,20 +167,20 @@ void main() {
   );
 
   test(
-    'China defaults and missing legacy settings round-trip without foreign fallback',
+    'keyless defaults and missing legacy settings round-trip cleanly',
     () {
       final fresh = SimulatorWorkspace();
       final legacy = fresh.toJson()
         ..remove('routing')
         ..remove('basemap');
       for (final workspace in [fresh, SimulatorWorkspace.fromJson(legacy)]) {
-        expect(workspace.routing.provider, RoutingProvider.amap);
+        expect(workspace.routing.provider, RoutingProvider.osrm);
+        expect(workspace.routing.osrmUrl, RoutePlanningSettings.publicDemoUrl);
         expect(workspace.routing.amapKey, isEmpty);
-        expect(workspace.routing.osrmUrl, isEmpty);
         expect(workspace.routing.validationKey, isNull);
-        expect(workspace.routing.planningValidationKey, 'routing_key');
-        expect(workspace.basemap.provider, BasemapProvider.tianditu);
-        expect(workspace.basemap.tiandituKey, isEmpty);
+        expect(workspace.routing.planningValidationKey, isNull);
+        expect(workspace.basemap.provider, BasemapProvider.amap);
+        expect(workspace.basemap.amapUrl, BasemapSettings.publicAmapUrl);
         expect(
           SimulatorWorkspace.fromJson(
             jsonDecode(jsonEncode(workspace.toJson())) as Map<String, dynamic>,
@@ -182,8 +212,11 @@ void main() {
       addTearDown(dio.close);
       final planner = HttpRoutePlanner(dio);
       for (final settings in [
-        const RoutePlanningSettings(),
-        const RoutePlanningSettings(amapKey: 'saved-key').copyWith(amapKey: ''),
+        const RoutePlanningSettings(provider: RoutingProvider.amap),
+        const RoutePlanningSettings(
+          provider: RoutingProvider.amap,
+          amapKey: 'saved-key',
+        ).copyWith(amapKey: ''),
         _osrmSettings.copyWith(osrmUrl: ''),
       ]) {
         expect(settings.validationKey, isNull);
@@ -949,6 +982,215 @@ void main() {
         left(const NetworkFailure('routing_network')),
       );
       await pending;
+    },
+  );
+
+  test(
+    'closed loop planning unpacks stops, guards 18-point cap, and plans back to origin',
+    () async {
+      final planner = _PendingPlanner();
+      const third = RouteWaypoint(39.92, 116.43);
+      final unpacked = RoutePlanningController.unpack([
+        ..._stops,
+        third,
+        _stops.first,
+      ]);
+      expect(unpacked.closed, isTrue);
+      expect(unpacked.waypoints, [..._stops, third]);
+
+      final draft = RoutePlanningController(
+        planner,
+        waypoints: unpacked.waypoints,
+        closed: unpacked.closed,
+      );
+      addTearDown(draft.dispose);
+      expect(draft.maxWaypoints, RoutePlanMetadata.maxWaypoints - 1);
+      expect(draft.effectiveWaypoints, [..._stops, third, _stops.first]);
+      expect(draft.hasChanges, isFalse);
+
+      final pending = draft.plan(_osrmSettings);
+      expect(planner.waypointLists.single, [..._stops, third, _stops.first]);
+      planner.requests.single.result.complete(
+        right(
+          PlannedRoute(
+            points: draft.effectiveWaypoints,
+            origin: RoutePlanMetadata(
+              provider: RoutingProvider.osrm,
+              waypoints: draft.effectiveWaypoints,
+            ),
+          ),
+        ),
+      );
+      await pending;
+      expect(draft.state, isA<RequestSuccess<PlannedRoute>>());
+
+      draft.setClosed(false);
+      expect(draft.closed, isFalse);
+      expect(draft.hasChanges, isTrue);
+      expect(draft.state.isInitial, isTrue);
+      expect(draft.effectiveWaypoints, [..._stops, third]);
+
+      final full = [
+        for (var i = 0; i < RoutePlanMetadata.maxWaypoints; i++)
+          RouteWaypoint(39.9 + i * 0.001, 116.4 + i * 0.001),
+      ];
+      draft.replace(full);
+      expect(draft.canCloseLoop, isFalse);
+      draft.setClosed(true);
+      expect(draft.closed, isFalse);
+
+      draft.remove(full.length - 1);
+      expect(draft.canCloseLoop, isTrue);
+      draft.setClosed(true);
+      expect(draft.closed, isTrue);
+      expect(draft.effectiveWaypoints.length, RoutePlanMetadata.maxWaypoints);
+      draft.add(const RouteWaypoint(39.99, 116.49));
+      expect(draft.waypoints.length, RoutePlanMetadata.maxWaypoints - 1);
+    },
+  );
+
+  test('OSRM sends closed-loop waypoints in one request', () async {
+    final closedStops = [..._stops, const RouteWaypoint(39.92, 116.43), _stops.first];
+    final adapter = _Adapter(
+      _osrm([
+        [116.4074, 39.9042],
+        [116.42, 39.91],
+        [116.43, 39.92],
+        [116.4074, 39.9042],
+      ]),
+    );
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final result = await HttpRoutePlanner(dio).plan(
+      settings: const RoutePlanningSettings(
+        provider: RoutingProvider.osrm,
+        osrmUrl: 'https://routing.example.com',
+      ),
+      waypoints: closedStops,
+      cancellation: RoutePlanningCancellation(),
+    );
+    final route = result.getOrElse((failure) => throw failure);
+    expect(adapter.requests, 1);
+    expect(
+      adapter.request!.path,
+      'https://routing.example.com/route/v1/driving/'
+      '116.407400,39.904200;116.420000,39.910000;116.430000,39.920000;116.407400,39.904200',
+    );
+    expect(route.points.first, route.points.last);
+    expect(route.origin.waypoints, closedStops);
+  });
+
+  test(
+    'Amap v5 splits closed loops into outbound and return legs and merges geometry',
+    () async {
+      const c = RouteWaypoint(39.92, 116.43);
+      final closedStops = [_stops.first, _stops.last, c, _stops.first];
+      final gcjA = wgs84ToGcj02(
+        LatLng(_stops.first.latitude, _stops.first.longitude),
+      );
+      final gcjB = wgs84ToGcj02(
+        LatLng(_stops.last.latitude, _stops.last.longitude),
+      );
+      final gcjC = wgs84ToGcj02(LatLng(c.latitude, c.longitude));
+      String fmt(LatLng p) =>
+          '${p.longitude.toStringAsFixed(6)},${p.latitude.toStringAsFixed(6)}';
+      final adapter = _QueueAdapter([
+        {
+          'status': '1',
+          'route': {
+            'paths': [
+              {
+                'steps': [
+                  {'polyline': '${fmt(gcjA)};${fmt(gcjB)}'},
+                  {'polyline': '${fmt(gcjB)};${fmt(gcjC)}'},
+                ],
+              },
+            ],
+          },
+        },
+        {
+          'status': '1',
+          'route': {
+            'paths': [
+              {
+                'steps': [
+                  {'polyline': '${fmt(gcjC)};${fmt(gcjA)}'},
+                ],
+              },
+            ],
+          },
+        },
+      ]);
+      final dio = Dio()..httpClientAdapter = adapter;
+      addTearDown(dio.close);
+      final result = await HttpRoutePlanner(dio).plan(
+        settings: const RoutePlanningSettings(
+          provider: RoutingProvider.amap,
+          amapKey: 'test-key',
+        ),
+        waypoints: closedStops,
+        cancellation: RoutePlanningCancellation(),
+      );
+      final route = result.getOrElse((failure) => throw failure);
+      expect(adapter.requests, hasLength(2));
+      expect(adapter.requests[0].queryParameters['origin'], fmt(gcjA));
+      expect(adapter.requests[0].queryParameters['waypoints'], fmt(gcjB));
+      expect(adapter.requests[0].queryParameters['destination'], fmt(gcjC));
+      expect(adapter.requests[1].queryParameters['origin'], fmt(gcjC));
+      expect(adapter.requests[1].queryParameters['destination'], fmt(gcjA));
+      expect(
+        adapter.requests[1].queryParameters.containsKey('waypoints'),
+        isFalse,
+      );
+      expect(route.points, hasLength(4));
+      expect(route.points.first.latitude, closeTo(_stops.first.latitude, 1e-5));
+      expect(route.points.last.latitude, closeTo(_stops.first.latitude, 1e-5));
+      expect(route.origin.waypoints, closedStops);
+    },
+  );
+
+  test(
+    'Amap v5 closed loop stops before return leg when cancelled',
+    () async {
+      final closedStops = [_stops.first, _stops.last, _stops.first];
+      final cancellation = RoutePlanningCancellation();
+      final adapter = _QueueAdapter(
+        [
+          {
+            'status': '1',
+            'route': {
+              'paths': [
+                {
+                  'steps': [
+                    {'polyline': '116.413642,39.905603;116.426242,39.911403'},
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        onRequest: (index, _) {
+          if (index == 0) cancellation.cancel();
+        },
+      );
+      final dio = Dio()..httpClientAdapter = adapter;
+      addTearDown(dio.close);
+      final result = await HttpRoutePlanner(dio).plan(
+        settings: const RoutePlanningSettings(
+          provider: RoutingProvider.amap,
+          amapKey: 'test-key',
+        ),
+        waypoints: closedStops,
+        cancellation: cancellation,
+      );
+      expect(
+        result
+            .swap()
+            .getOrElse((_) => throw StateError('Expected failure'))
+            .message,
+        'routing_cancelled',
+      );
+      expect(adapter.requests, hasLength(1));
     },
   );
 }

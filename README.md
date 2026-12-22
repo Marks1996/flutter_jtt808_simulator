@@ -109,3 +109,9 @@ iOS 模拟器构建本次被 `file_picker` 的原生依赖 `DKImagePickerControl
 当前不含：2019、1078 音视频、加密/分包、百度道路规划、随机停留/扰动、定时计划和十万辆压测承诺。移动端遵守系统前后台调度，不提供后台常驻通信保证。
 
 参考来源、旧实现缺陷、明确的新设计值以及两个 UI Skill 的使用方式见 [docs/REFERENCES.md](docs/REFERENCES.md)；平台配置见 [SETUP.md](SETUP.md)。
+
+## 许可协议
+
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`）。该协议为 Source-Available 协议（非 OSI 认证的开源协议），具体授权范围与排除条款以 [LICENSE](LICENSE) 全文为准。
+
+仓库中引用的第三方代码保留其原始许可协议（例如 `lib/src/features/simulator/data/maps/GCOORD_LICENSE`）。

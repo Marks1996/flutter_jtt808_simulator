@@ -1,9 +1,10 @@
 import 'basemap_settings.dart';
+import 'mcp_settings.dart';
 import 'route_planning.dart';
 import 'simulator_models.dart';
 
+export 'mcp_settings.dart';
 export 'route_planning.dart';
-
 export 'basemap_settings.dart';
 
 class SimulatorWorkspace {
@@ -14,6 +15,7 @@ class SimulatorWorkspace {
     this.theme = 'system',
     this.basemap = const BasemapSettings(),
     this.routing = const RoutePlanningSettings(),
+    this.mcp = const McpSettings(),
   }) : terminals = List.unmodifiable(terminals),
        routes = List.unmodifiable(routes),
        tasks = List.unmodifiable(tasks);
@@ -23,6 +25,7 @@ class SimulatorWorkspace {
   final String theme;
   final BasemapSettings basemap;
   final RoutePlanningSettings routing;
+  final McpSettings mcp;
   SimulatorWorkspace copyWith({
     List<TerminalConfig>? terminals,
     List<DriveRoute>? routes,
@@ -30,6 +33,7 @@ class SimulatorWorkspace {
     String? theme,
     BasemapSettings? basemap,
     RoutePlanningSettings? routing,
+    McpSettings? mcp,
   }) => SimulatorWorkspace(
     terminals: terminals ?? this.terminals,
     routes: routes ?? this.routes,
@@ -37,6 +41,7 @@ class SimulatorWorkspace {
     theme: theme ?? this.theme,
     basemap: basemap ?? this.basemap,
     routing: routing ?? this.routing,
+    mcp: mcp ?? this.mcp,
   );
   Map<String, Object?> toJson() => {
     'version': 1,
@@ -46,6 +51,7 @@ class SimulatorWorkspace {
     'theme': theme,
     'basemap': basemap.toJson(),
     'routing': routing.toJson(),
+    'mcp': mcp.toJson(),
   };
   factory SimulatorWorkspace.fromJson(Map<String, Object?> json) {
     if (json['version'] != 1) {
@@ -56,6 +62,11 @@ class SimulatorWorkspace {
           ? const RoutePlanningSettings()
           : RoutePlanningSettings.fromJson(
               Map<String, Object?>.from(json['routing'] as Map),
+            ),
+      mcp: json['mcp'] == null
+          ? const McpSettings()
+          : McpSettings.fromJson(
+              Map<String, Object?>.from(json['mcp'] as Map),
             ),
       terminals: (json['terminals'] as List)
           .map(

@@ -4,6 +4,12 @@
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to the JT/T 808 test server you configure on your local network.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Center the route editor map near your current location when creating a new route.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Center the route editor map near your current location when creating a new route.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Capture live camera video and stream H.264 over JT/T 1078 for terminal simulation.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

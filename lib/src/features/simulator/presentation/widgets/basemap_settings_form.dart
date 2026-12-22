@@ -145,23 +145,40 @@ class _BasemapSettingsFormState extends State<BasemapSettingsForm> {
                 ),
           ),
           SizedBox(height: SimSpace.md),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ShadButton.outline(
-              key: const ValueKey('use-public-imagery'),
-              size: ShadButtonSize.sm,
-              enabled: !_save.isLoading,
-              onPressed: () => setState(() {
-                _draft = _value.copyWith(
-                  provider: BasemapProvider.custom,
-                  customCoordinates: BasemapCoordinates.wgs84,
-                  customAttribution: BasemapSettings.publicImageryAttribution,
-                );
-                _url.text = BasemapSettings.publicImageryUrl;
-                _save = const RequestInitial();
-              }),
-              child: Text(tr('sim.keyless.imagery_preset')),
-            ),
+          Wrap(
+            spacing: SimSpace.ms,
+            runSpacing: SimSpace.ms,
+            children: [
+              ShadButton.outline(
+                key: const ValueKey('use-public-amap'),
+                size: ShadButtonSize.sm,
+                enabled: !_save.isLoading,
+                onPressed: () => setState(() {
+                  _draft = _value.copyWith(
+                    provider: BasemapProvider.amap,
+                    amapUrl: BasemapSettings.publicAmapUrl,
+                  );
+                  _url.text = BasemapSettings.publicAmapUrl;
+                  _save = const RequestInitial();
+                }),
+                child: Text(tr('sim.keyless.amap_preset')),
+              ),
+              ShadButton.outline(
+                key: const ValueKey('use-public-imagery'),
+                size: ShadButtonSize.sm,
+                enabled: !_save.isLoading,
+                onPressed: () => setState(() {
+                  _draft = _value.copyWith(
+                    provider: BasemapProvider.custom,
+                    customCoordinates: BasemapCoordinates.wgs84,
+                    customAttribution: BasemapSettings.publicImageryAttribution,
+                  );
+                  _url.text = BasemapSettings.publicImageryUrl;
+                  _save = const RequestInitial();
+                }),
+                child: Text(tr('sim.keyless.imagery_preset')),
+              ),
+            ],
           ),
           SizedBox(height: SimSpace.ms),
           Text(

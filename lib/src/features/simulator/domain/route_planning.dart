@@ -8,8 +8,8 @@ enum RoutingProvider { osrm, amap }
 
 class RoutePlanningSettings extends Equatable {
   const RoutePlanningSettings({
-    this.provider = RoutingProvider.amap,
-    this.osrmUrl = '',
+    this.provider = RoutingProvider.osrm,
+    this.osrmUrl = publicDemoUrl,
     this.amapKey = '',
   });
 

@@ -57,22 +57,27 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
     _initialCsv = _csv.text;
     _initialSpeed = _speed.text;
     final route = widget.route;
+    final rawWaypoints =
+        route?.planning?.waypoints ??
+        [
+          if (route != null) ...[
+            RouteWaypoint(
+              route.points.first.latitude,
+              route.points.first.longitude,
+            ),
+            RouteWaypoint(
+              route.points.last.latitude,
+              route.points.last.longitude,
+            ),
+          ],
+        ];
+    final unpacked = route?.planning != null
+        ? RoutePlanningController.unpack(rawWaypoints)
+        : (waypoints: rawWaypoints, closed: false);
     _draft = RoutePlanningController(
       ref.read(routePlannerProvider),
-      waypoints:
-          route?.planning?.waypoints ??
-          [
-            if (route != null) ...[
-              RouteWaypoint(
-                route.points.first.latitude,
-                route.points.first.longitude,
-              ),
-              RouteWaypoint(
-                route.points.last.latitude,
-                route.points.last.longitude,
-              ),
-            ],
-          ],
+      waypoints: unpacked.waypoints,
+      closed: unpacked.closed,
     );
     if (route?.planning case final origin?) {
       _draft.state = RequestSuccess(
@@ -117,11 +122,46 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
       if (_draft.state case RequestSuccess(:final data)) {
         _applyPlan(data);
       } else {
-        _visualPending = true;
-        _preview = null;
+        // 未请求外部道路规划时，只要在地图上点了 2 个及以上途径点即可直接形成折线预览并保存。
+        _applyDirectWaypoints();
       }
       _save = const RequestInitial();
     });
+  }
+
+  /// 将地图点选的途径点直接转为折线轨迹，无需强制依赖外部道路规划服务。
+  void _applyDirectWaypoints() {
+    final speed = double.tryParse(_speed.text);
+    final points = _draft.effectiveWaypoints;
+    if (points.length < 2 ||
+        speed == null ||
+        !speed.isFinite ||
+        speed < 1 ||
+        speed > 200) {
+      _visualPending = true;
+      _preview = null;
+      _planning = null;
+      return;
+    }
+    final route = DriveRoute(
+      id: _id,
+      name: _name.text.trim(),
+      points: [
+        for (final p in points)
+          LocationFix(
+            latitude: p.latitude,
+            longitude: p.longitude,
+            speed: speed,
+          ),
+      ],
+    );
+    _changingCsv = true;
+    _csv.text = RouteCsv.encode(route);
+    _changingCsv = false;
+    _planning = null;
+    _preview = route;
+    _stale = false;
+    _visualPending = false;
   }
 
   void _applyPlan(PlannedRoute data) {
@@ -156,7 +196,7 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
   }
 
   DriveRoute _parse() {
-    if (_visualPending || (_mode == 0 && !_draft.state.isSuccess)) {
+    if (_mode == 0 && _visualPending) {
       throw const FormatException('routing_stale');
     }
     final route = RouteCsv.parse(_csv.text, id: _id, name: _name.text.trim());
@@ -242,11 +282,14 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
               TaskPhase.paused,
             ].contains(widget.controller.taskRuntimes[task.id]?.phase),
       );
+      final hasVisualRoute =
+          (_draft.state.isSuccess || _draft.waypoints.length >= 2) &&
+          !_visualPending;
       final canSave =
           !_save.isLoading &&
           !blocked &&
           !_draft.state.isLoading &&
-          (_mode == 1 || (_draft.state.isSuccess && !_visualPending));
+          (_mode == 1 || hasVisualRoute);
       return SimEditGuard(
         hasChanges: () => _hasChanges,
         isSaving: () => _save.isLoading,
@@ -335,6 +378,8 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
                         onSpeedChanged: () {
                           if (_draft.state case RequestSuccess(:final data)) {
                             setState(() => _applyPlan(data));
+                          } else {
+                            setState(_applyDirectWaypoints);
                           }
                         },
                       ),

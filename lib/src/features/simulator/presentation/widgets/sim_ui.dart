@@ -99,6 +99,13 @@ String simError(Object error) {
     'routing_network',
     'routing_limit',
     'routing_cancelled',
+    'invalid_batch_count',
+    'mobile_location_disabled',
+    'mobile_location_denied',
+    'mobile_camera_unsupported',
+    'invalid_mcp_port',
+    'invalid_mcp_token',
+    'invalid_message_id',
   };
   return tr('sim.errors.${keys.contains(key) ? key : 'operation_failed'}');
 }
@@ -195,11 +202,12 @@ class SimButton extends StatelessWidget {
     this.primary = false,
     this.destructive = false,
     this.loading = false,
+    this.fullWidth = false,
   });
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
-  final bool primary, destructive, loading;
+  final bool primary, destructive, loading, fullWidth;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -217,7 +225,9 @@ class SimButton extends StatelessWidget {
           2;
       painter.dispose();
       final width = constraints.hasBoundedWidth
-          ? math.min(naturalWidth, constraints.maxWidth)
+          ? (fullWidth
+                ? constraints.maxWidth
+                : math.min(naturalWidth, constraints.maxWidth))
           : naturalWidth;
       return ConstrainedBox(
         constraints: BoxConstraints(
@@ -397,13 +407,16 @@ class SimPage extends StatelessWidget {
     // SafeArea consumes this inset on mobile. On desktop the viewport
     // reaches the window edge, while only its initial content is inset.
     final topInset = MediaQuery.paddingOf(context).top;
+    final narrow = MediaQuery.sizeOf(context).width < 480;
+    final inset = narrow ? SimSpace.ms : SimStyle.pageInset;
     final scrollView = ListView(
       key: PageStorageKey(title),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.fromLTRB(
-        SimStyle.pageInset,
-        SimStyle.pageInset + topInset,
-        SimStyle.pageInset,
-        SimStyle.pageInset,
+        inset,
+        inset + topInset,
+        inset,
+        inset,
       ),
       children: [
         for (final section in [
@@ -533,32 +546,33 @@ class SimPanel extends StatelessWidget {
   final bool padding;
 
   @override
-  Widget build(BuildContext context) => ShadCard(
-    backgroundColor: context.colors.surfaceContainerLow,
-    border: ShadBorder.all(color: context.colors.outlineVariant),
-    radius: SimStyle.sectionRadius,
-    padding: EdgeInsets.zero,
-    columnCrossAxisAlignment: CrossAxisAlignment.stretch,
-    shadows: const [],
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (title != null)
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: SimSpace.lg,
-              vertical: SimSpace.md,
-            ),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: context.colors.outlineVariant),
+  Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 480;
+    final panelPad = narrow ? SimSpace.md : SimSpace.lg;
+    return ShadCard(
+      backgroundColor: context.colors.surfaceContainerLow,
+      border: ShadBorder.all(color: context.colors.outlineVariant),
+      radius: SimStyle.sectionRadius,
+      padding: EdgeInsets.zero,
+      columnCrossAxisAlignment: CrossAxisAlignment.stretch,
+      shadows: const [],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null)
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: panelPad,
+                vertical: SimSpace.md,
               ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Column(
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: context.colors.outlineVariant),
+                ),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final headerText = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(title!, style: context.textTheme.titleMedium),
@@ -572,22 +586,37 @@ class SimPanel extends StatelessWidget {
                         ),
                       ],
                     ],
-                  ),
-                ),
-                if (trailing != null) ...[
-                  SizedBox(width: SimSpace.ms),
-                  trailing!,
-                ],
-              ],
+                  );
+                  if (trailing == null) return headerText;
+                  if (constraints.maxWidth < 380) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        headerText,
+                        SizedBox(height: SimSpace.sm),
+                        trailing!,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: headerText),
+                      SizedBox(width: SimSpace.ms),
+                      trailing!,
+                    ],
+                  );
+                },
+              ),
             ),
+          Padding(
+            padding: padding ? EdgeInsets.all(panelPad) : EdgeInsets.zero,
+            child: child,
           ),
-        Padding(
-          padding: padding ? EdgeInsets.all(SimSpace.lg) : EdgeInsets.zero,
-          child: child,
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class SimEmpty extends StatelessWidget {

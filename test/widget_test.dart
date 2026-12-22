@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_jtt808_simulator/src/app.dart';
 import 'package:flutter_jtt808_simulator/src/features/simulator/presentation/providers/simulator_provider.dart';
@@ -121,45 +120,21 @@ void main() {
       if (PlatformInfo.isMacOS) {
         final drag = find.byKey(const ValueKey('window-drag-area'));
         expect(
-          tester.getTopLeft(find.text(tr('sim.console')).first).dy,
+          tester.getTopLeft(find.text(tr('sim.routes')).first).dy,
           greaterThanOrEqualTo(tester.getBottomLeft(drag).dy),
           reason: 'macOS content must stay below the native drag strip.',
         );
       }
       if (!desktop) expect(driver.calls, isEmpty);
       expect(
-        find.byKey(const ValueKey('console-create-terminal')),
+        find.byKey(const ValueKey('routes-empty-sample')),
         findsOneWidget,
       );
       expect(controller.onlineCount, 0);
       expect(controller.loadState.isSuccess, isTrue);
-      await tester.tap(find.byKey(const ValueKey('console-create-terminal')));
+      await tester.tap(find.byKey(const ValueKey('routes-empty-sample')));
       await tester.pumpAndSettle();
-      final dialog = find.byType(ShadDialog);
-      final frame = tester.getRect(
-        find.descendant(of: dialog, matching: find.byType(DecoratedBox)).first,
-      );
-      final title = tester.getRect(
-        find.descendant(
-          of: dialog,
-          matching: find.text(tr('sim.create_terminal')),
-        ),
-      );
-      final close = find.byKey(const ValueKey('dialog-close'));
-      expect(title.top - frame.top, 24);
-      expect(title.left - frame.left, 24);
-      expect(tester.getRect(close).top - frame.top, 8);
-      expect(
-        tester.widget<ShadDialog>(dialog).description,
-        isA<Text>().having(
-          (text) => text.data,
-          'description',
-          tr('sim.dialog.terminal_description'),
-        ),
-      );
-      await tester.tap(close);
-      await tester.pumpAndSettle();
-      expect(find.byType(ShadDialog), findsNothing);
+      expect(controller.routes, hasLength(1));
       expect(tester.takeException(), isNull);
     },
     variant: const TargetPlatformVariant({

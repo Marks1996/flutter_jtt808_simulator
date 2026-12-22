@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../../domain/simulator_models.dart';
+import 'jt1078_streamer.dart';
 import 'jt808_binary.dart';
 import 'jt808_codec.dart';
 import 'jt808_messages.dart';
@@ -70,6 +72,99 @@ class Jt808Client {
   bool _connecting = false, _desiredConnection = false, _disposed = false;
   Future<void> _writeTail = Future<void>.value();
   Future<void> _incomingTail = Future<void>.value();
+  final Map<int, Jt1078ChannelSession> _videoSessions = {};
+  Uint8List? _h264Source;
+  bool _liveCameraMode = false;
+
+  /// 设置当前终端 1078 推流使用的自定义 H.264 Annex-B 裸流（为空则使用内置关键帧流）。
+  set videoSource(Uint8List? bytes) => _h264Source = bytes;
+
+  /// 开启/关闭移动端摄像头实时 H.264 帧输入模式。
+  void setLiveCameraMode(bool enabled) {
+    _liveCameraMode = enabled;
+    for (final session in _videoSessions.values) {
+      session.setLiveInputMode(enabled);
+    }
+  }
+
+  /// 将手机摄像头硬件编码器产出的实时 H.264 Annex-B 帧推送到活跃的 1078 通道。
+  void pushLiveVideoFrame(
+    Uint8List annexBBytes, {
+    required bool isKeyFrame,
+    int? channelId,
+  }) {
+    if (channelId != null) {
+      _videoSessions[channelId]?.pushLiveFrame(
+        annexBBytes,
+        isKeyFrame: isKeyFrame,
+      );
+      return;
+    }
+    for (final session in _videoSessions.values) {
+      session.pushLiveFrame(annexBBytes, isKeyFrame: isKeyFrame);
+    }
+  }
+
+  /// 启动或重启指定逻辑通道的 JT/T 1078 RTP over TCP 实时推流。
+  Future<void> startVideoStream(LiveAvRequest request) async {
+    _checkAlive();
+    final previous = _videoSessions.remove(request.channelId);
+    if (previous != null) {
+      await previous.stop();
+    }
+    final session = Jt1078ChannelSession(
+      phone: _config.phone,
+      request: request,
+      h264Source: _h264Source,
+      liveInputMode: _liveCameraMode,
+      connectTimeout: connectTimeout,
+      onStatusChanged: (_) => _emitVideoStreams(),
+      onLog: (message, {bool error = false}) => _log(message, error: error),
+    );
+    _videoSessions[request.channelId] = session;
+    _emitVideoStreams();
+    unawaited(session.start());
+  }
+
+  /// 停止指定逻辑通道的 JT/T 1078 推流。
+  Future<void> stopVideoStream(int channelId) async {
+    final session = _videoSessions.remove(channelId);
+    if (session != null) {
+      await session.stop();
+      _emitVideoStreams();
+    }
+  }
+
+  /// 停止全部 JT/T 1078 媒体推流通道。
+  Future<void> stopAllVideoStreams() async {
+    if (_videoSessions.isEmpty) return;
+    final sessions = _videoSessions.values.toList();
+    _videoSessions.clear();
+    for (final session in sessions) {
+      await session.stop();
+    }
+    _emitVideoStreams();
+  }
+
+  void _emitVideoStreams() {
+    final list = _videoSessions.values
+        .map((s) {
+          final st = s.status;
+          return VideoStreamSnapshot(
+            channelId: st.channelId,
+            serverIp: st.serverIp,
+            tcpPort: st.tcpPort,
+            streamType: st.streamType,
+            phase: st.phase.name,
+            packetsSent: st.packetsSent,
+            bytesSent: st.bytesSent,
+            error: st.error,
+          );
+        })
+        .toList()
+      ..sort((a, b) => a.channelId.compareTo(b.channelId));
+    _emit(VideoStreamsChanged(List.unmodifiable(list)));
+  }
 
   Future<void> connect() async {
     _checkAlive();
@@ -203,6 +298,26 @@ class Jt808Client {
     }
     _requireOnline();
     await _write(frame, bytes, _epoch);
+  }
+
+  /// Encodes and sends one custom 2013 message using this terminal's phone
+  /// and next sequence number (computing checksum, escaping and 0x7E flags).
+  Future<({int sequence, String hex})> sendMessage(
+    int messageId, [
+    List<int> body = const [],
+  ]) async {
+    _checkAlive();
+    _requireOnline();
+    final sequence = _allocateSequence();
+    final frame = Jt808Frame(
+      messageId: messageId,
+      phone: _config.phone,
+      sequence: sequence,
+      body: body,
+    );
+    final bytes = _codec.encode(frame);
+    await _write(frame, bytes, _epoch);
+    return (sequence: sequence, hex: Jt808Codec.toHex(bytes));
   }
 
   Future<void> disconnect() async {
@@ -430,6 +545,38 @@ class Jt808Client {
           frame: frame,
         );
         await _respond(frame, 0, epoch);
+      case 0x9003:
+        reader.requireEnd();
+        await _send(0x1003, Jt1078AvAttributes.defaultBody(), epoch);
+        _log('Sent JT/T 1078 audio/video attributes (0x1003)', frame: frame);
+      case 0x9101:
+        final req = LiveAvRequest.decode(frame.body);
+        _log(
+          'JT/T 1078 live stream request ch${req.channelId} -> '
+          '${req.serverIp}:${req.tcpPort} (type=${req.dataType}, stream=${req.streamType})',
+          frame: frame,
+        );
+        await _respond(frame, 0, epoch);
+        await startVideoStream(req);
+      case 0x9102:
+        final ctrl = LiveAvControl.decode(frame.body);
+        _log(
+          'JT/T 1078 live control ch${ctrl.channelId} cmd=${ctrl.controlCmd}',
+          frame: frame,
+        );
+        await _respond(frame, 0, epoch);
+        final session = _videoSessions[ctrl.channelId];
+        switch (ctrl.controlCmd) {
+          case 0:
+          case 4:
+            await stopVideoStream(ctrl.channelId);
+          case 1:
+            session?.switchStream(ctrl.switchStreamType);
+          case 2:
+            session?.pause();
+          case 3:
+            session?.resume();
+        }
       default:
         _log(
           'Unsupported platform command ${_id(frame.messageId)}',
@@ -687,6 +834,14 @@ class Jt808Client {
     _socket?.destroy();
     _socket = null;
     _framer.reset();
+    if (_videoSessions.isNotEmpty) {
+      final sessions = _videoSessions.values.toList();
+      _videoSessions.clear();
+      for (final session in sessions) {
+        unawaited(session.stop());
+      }
+      _emitVideoStreams();
+    }
     // New sessions must not wait for an old socket's pending flush or handler.
     _writeTail = Future<void>.value();
     _incomingTail = Future<void>.value();

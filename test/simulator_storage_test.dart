@@ -62,8 +62,8 @@ void main() {
     () async {
       final repository = HiveSimulatorRepository();
       final fresh = await repository.load();
-      expect(fresh.basemap.provider, BasemapProvider.tianditu);
-      expect(fresh.routing.provider, RoutingProvider.amap);
+      expect(fresh.basemap.provider, BasemapProvider.amap);
+      expect(fresh.routing.provider, RoutingProvider.osrm);
       final controller = SimulatorController(repository);
       await controller.load();
       await controller.setBasemap(
@@ -86,12 +86,13 @@ void main() {
       final reopened = await HiveSimulatorRepository().load();
       expect(reopened.toJson(), expected);
       expect(reopened.basemap.enabled, isTrue);
-      expect(reopened.basemap.provider, BasemapProvider.tianditu);
-      expect(reopened.basemap.configurationKey, 'tianditu_key_required');
-      expect(reopened.routing.provider, RoutingProvider.amap);
+      expect(reopened.basemap.provider, BasemapProvider.amap);
+      expect(reopened.basemap.amapUrl, BasemapSettings.publicAmapUrl);
+      expect(reopened.basemap.configurationKey, isNull);
+      expect(reopened.routing.provider, RoutingProvider.osrm);
+      expect(reopened.routing.osrmUrl, RoutePlanningSettings.publicDemoUrl);
       expect(reopened.routing.amapKey, isEmpty);
-      expect(reopened.routing.osrmUrl, isEmpty);
-      expect(reopened.routing.planningValidationKey, 'routing_key');
+      expect(reopened.routing.planningValidationKey, isNull);
     },
   );
 

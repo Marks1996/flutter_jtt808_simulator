@@ -8,12 +8,12 @@ import '../../../../shared/app_assets.dart';
 import '../../../../shared/widgets/desktop_window_frame.dart';
 import '../providers/simulator_provider.dart';
 import '../widgets/sim_ui.dart';
-import 'console_page.dart';
-import 'protocol_logs_page.dart';
+import 'batch_trips_page.dart';
+import 'monitor_page.dart';
 import 'routes_page.dart';
 import 'settings_page.dart';
-import 'tasks_page.dart';
 import 'terminals_page.dart';
+import 'trip_create_page.dart';
 
 /// One navigation frame and one work surface. Content is sized by its records,
 /// not stretched into a dashboard of empty panels.
@@ -25,27 +25,29 @@ class SimulatorScreen extends ConsumerStatefulWidget {
 
 class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
   int _page = 0;
-  String? _terminalId;
+  String? _selectedRouteForTrip;
+  String? _selectedTerminalForTrip;
+  String? _monitoredTaskId;
   static const _nav = [
-    ('console', 'assets/icons/navigation/board_24_color.svg'),
-    ('terminals', 'assets/icons/navigation/phone_laptop_24_color.svg'),
     ('routes', 'assets/icons/navigation/location_ripple_24_color.svg'),
-    ('tasks', 'assets/icons/navigation/clipboard_task_24_color.svg'),
-    ('protocol_logs', 'assets/icons/navigation/code_block_24_color.svg'),
+    ('terminals', 'assets/icons/navigation/phone_laptop_24_color.svg'),
+    ('trip_create', 'assets/icons/navigation/code_block_24_color.svg'),
+    ('batch_trips', 'assets/icons/navigation/clipboard_task_24_color.svg'),
+    ('monitor', 'assets/icons/navigation/board_24_color.svg'),
     (
       'settings',
       'assets/icons/navigation/arrow_clockwise_dashes_settings_24_color.svg',
     ),
   ];
 
-  void _navigate(int index) => setState(() => _page = index);
+  void _navigate(int index) => setState(() {
+    _page = index;
+    if (index != 4) _monitoredTaskId = null;
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(simulatorProvider);
-    final terminalId = c.terminals.any((t) => t.id == _terminalId)
-        ? _terminalId
-        : c.terminals.firstOrNull?.id;
     return LayoutBuilder(
       builder: (context, constraints) {
         // Debug desktop windows preview the same width-based layouts as mobile.
@@ -69,7 +71,7 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
                   ),
                 ),
               ),
-            Expanded(child: _content(context, c, terminalId)),
+            Expanded(child: _content(context, c)),
           ],
         );
         // The desktop caption inset belongs inside the scrollable, not around
@@ -165,49 +167,59 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
     ),
     child: SafeArea(
       top: false,
-      child: SizedBox(
-        height: 60,
-        child: Row(
-          children: [
-            for (var i = 0; i < _nav.length - 1; i++)
-              Expanded(
-                child: Semantics(
-                  selected: _page == i,
-                  child: ShadButton.ghost(
-                    key: ValueKey('nav-${_nav[i].$1}'),
-                    height: 52,
-                    expands: true,
-                    padding: EdgeInsets.zero,
-                    foregroundColor: _page == i
-                        ? context.colors.onSurface
-                        : context.colors.onSurfaceVariant,
-                    onPressed: () => _navigate(i),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SvgPicture.asset(
-                          _nav[i].$2,
-                          width: 22,
-                          height: 22,
-                          excludeFromSemantics: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: SimSpace.xs),
+          child: Row(
+            children: [
+              for (var i = 0; i < _nav.length - 1; i++)
+                Expanded(
+                  child: Semantics(
+                    selected: _page == i,
+                    child: ShadButton.ghost(
+                      key: ValueKey('nav-${_nav[i].$1}'),
+                      height: 0,
+                      expands: true,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: SimSpace.xs,
+                        vertical: SimSpace.xs,
+                      ),
+                      foregroundColor: _page == i
+                          ? context.colors.onSurface
+                          : context.colors.onSurfaceVariant,
+                      onPressed: () => _navigate(i),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SvgPicture.asset(
+                              _nav[i].$2,
+                              width: 22,
+                              height: 22,
+                              excludeFromSemantics: true,
+                            ),
+                            SizedBox(height: SimSpace.xs),
+                            Text(
+                              tr('sim.nav.${_nav[i].$1}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.textTheme.labelSmall?.copyWith(
+                                fontWeight: _page == i
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ],
                         ),
-                        SizedBox(height: SimSpace.xs),
-                        Text(
-                          tr('sim.nav.${_nav[i].$1}'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.textTheme.labelSmall?.copyWith(
-                            fontWeight: _page == i
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -311,16 +323,12 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Frequent inspection first, configuration second.
+                        // 线路管理 -> 终端管理 -> 创建行程 -> 压力测试 -> 实时监控 -> 设置
                         item(0),
-                        item(4),
-                        if (!collapsed)
-                          group('configuration')
-                        else
-                          SizedBox(height: SimSpace.lg),
                         item(1),
                         item(2),
                         item(3),
+                        item(4),
                         if (!collapsed)
                           group('settings')
                         else
@@ -406,11 +414,7 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
     );
   }
 
-  Widget _content(
-    BuildContext context,
-    SimulatorController c,
-    String? terminalId,
-  ) {
+  Widget _content(BuildContext context, SimulatorController c) {
     if (c.loadState.isLoading || c.loadState.isInitial) {
       return Center(
         child: SizedBox(
@@ -442,31 +446,55 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
         ),
       );
     }
-    void select(String? id) => setState(() => _terminalId = id);
     return switch (_page) {
-      0 => ConsolePage(
+      0 => RoutesPage(
         controller: c,
-        terminalId: terminalId,
-        onTerminalChanged: select,
-        onNavigate: _navigate,
+        onStartTrip: (routeId) => setState(() {
+          _selectedRouteForTrip = routeId;
+          _page = 2;
+        }),
       ),
       1 => TerminalsPage(
         controller: c,
-        onOpenTerminal: (id) => setState(() {
-          _terminalId = id;
-          _page = 0;
+        onOpenTerminal: (terminalId) => setState(() {
+          final active = c.tasks
+              .where((t) => t.terminalId == terminalId)
+              .firstOrNull;
+          final phase = active == null ? null : c.taskRuntimes[active.id]?.phase;
+          if (active != null &&
+              (phase == TaskPhase.running || phase == TaskPhase.paused)) {
+            _monitoredTaskId = active.id;
+            _page = 4;
+          } else {
+            _selectedTerminalForTrip = terminalId;
+            _page = 2;
+          }
         }),
       ),
-      2 => RoutesPage(controller: c),
-      3 => TasksPage(
+      2 => TripCreatePage(
         controller: c,
-        onOpenRoutes: () => _navigate(2),
+        initialRouteId: _selectedRouteForTrip,
+        initialTerminalId: _selectedTerminalForTrip,
+        onOpenRoutes: () => _navigate(0),
         onOpenTerminals: () => _navigate(1),
+        onTripStarted: (taskId) => setState(() {
+          _monitoredTaskId = taskId;
+          _page = 4;
+        }),
       ),
-      4 => ProtocolLogsPage(
+      3 => BatchTripsPage(
         controller: c,
-        terminalId: terminalId,
-        onTerminalChanged: select,
+        onOpenRoutes: () => _navigate(0),
+        onBatchStarted: () => setState(() {
+          _monitoredTaskId = null;
+          _page = 4;
+        }),
+      ),
+      4 => MonitorPage(
+        controller: c,
+        selectedTaskId: _monitoredTaskId,
+        onSelectTask: (taskId) => setState(() => _monitoredTaskId = taskId),
+        onCreateTrip: () => _navigate(2),
       ),
       _ => SettingsPage(controller: c),
     };

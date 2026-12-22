@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../providers/simulator_provider.dart';
 import '../widgets/location_editor.dart';
 import '../widgets/log_detail_dialog.dart';
+import '../widgets/route_editor.dart';
 import '../widgets/route_preview.dart';
 import '../widgets/sim_ui.dart';
 import '../widgets/task_controls.dart';
@@ -43,7 +44,7 @@ class ConsolePage extends StatelessWidget {
         .where((log) => log.terminalId == terminal?.id)
         .toList()
         .reversed
-        .take(3)
+        .take(5)
         .toList();
     return SimPage(
       title: tr('sim.console'),
@@ -56,12 +57,30 @@ class ConsolePage extends StatelessWidget {
               title: tr('sim.no_terminals'),
               message: tr('sim.no_terminals_console'),
               icon: Icons.dns_outlined,
-              action: SimButton(
-                key: const ValueKey('console-create-terminal'),
-                label: tr('sim.create_terminal'),
-                primary: true,
-                icon: Icons.add,
-                onPressed: () => showTerminalEditor(context, c),
+              action: Wrap(
+                spacing: SimSpace.sm,
+                runSpacing: SimSpace.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  SimButton(
+                    key: const ValueKey('console-quick-setup'),
+                    label: tr('sim.quick_setup_sample'),
+                    primary: true,
+                    icon: Icons.bolt_outlined,
+                    onPressed: () => simRun(context, () async {
+                      final created = await c.quickSetupSample(
+                        routeName: tr('sim.sample_route_name'),
+                      );
+                      onTerminalChanged(created.id);
+                    }),
+                  ),
+                  SimButton(
+                    key: const ValueKey('console-create-terminal'),
+                    label: tr('sim.create_terminal'),
+                    icon: Icons.add,
+                    onPressed: () => showTerminalEditor(context, c),
+                  ),
+                ],
               ),
             ),
           )
@@ -69,8 +88,8 @@ class ConsolePage extends StatelessWidget {
           _connection(context, terminal, runtime!),
           LayoutBuilder(
             builder: (context, constraints) {
-              final position = _position(context, runtime, route);
-              final playback = _task(context, task);
+              final position = _position(context, terminal, runtime, route);
+              final playback = _task(context, terminal, task);
               if (constraints.maxWidth < 740) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -249,6 +268,7 @@ class ConsolePage extends StatelessWidget {
 
   Widget _position(
     BuildContext context,
+    TerminalConfig terminal,
     TerminalRuntime runtime,
     DriveRoute? route,
   ) {
@@ -260,6 +280,24 @@ class ConsolePage extends StatelessWidget {
       showFooterDetails: false,
       showGrid: false,
     );
+    void toggleAlarmBit(int bit) {
+      final enabled = (fix.alarm & (1 << bit)) != 0;
+      final nextAlarm = enabled ? fix.alarm & ~(1 << bit) : fix.alarm | (1 << bit);
+      controller.updateLocation(terminal.id, fix.copyWith(alarm: nextAlarm));
+      if (runtime.phase == ConnectionPhase.online) {
+        simRun(context, () => controller.sendLocation(terminal.id));
+      }
+    }
+
+    void toggleAcc() {
+      final enabled = (fix.status & 1) != 0;
+      final nextStatus = enabled ? fix.status & ~1 : fix.status | 1;
+      controller.updateLocation(terminal.id, fix.copyWith(status: nextStatus));
+      if (runtime.phase == ConnectionPhase.online) {
+        simRun(context, () => controller.sendLocation(terminal.id));
+      }
+    }
+
     return SimPanel(
       title: tr('sim.current_position'),
       child: Column(
@@ -280,6 +318,33 @@ class ConsolePage extends StatelessWidget {
                 fix.speed.toStringAsFixed(1),
               ),
               _reading(context, tr('sim.field.direction'), '${fix.direction}°'),
+            ],
+          ),
+          SizedBox(height: SimSpace.ms),
+          Wrap(
+            spacing: SimSpace.sm,
+            runSpacing: SimSpace.xs,
+            children: [
+              _quickFlag(
+                context,
+                label: tr('sim.acc'),
+                active: (fix.status & 1) != 0,
+                onPressed: toggleAcc,
+              ),
+              _quickFlag(
+                context,
+                label: tr('sim.alarm_emergency'),
+                active: (fix.alarm & (1 << 0)) != 0,
+                danger: true,
+                onPressed: () => toggleAlarmBit(0),
+              ),
+              _quickFlag(
+                context,
+                label: tr('sim.alarm_overspeed'),
+                active: (fix.alarm & (1 << 1)) != 0,
+                danger: true,
+                onPressed: () => toggleAlarmBit(1),
+              ),
             ],
           ),
           SizedBox(height: SimSpace.ms),
@@ -313,6 +378,30 @@ class ConsolePage extends StatelessWidget {
     );
   }
 
+  Widget _quickFlag(
+    BuildContext context, {
+    required String label,
+    required bool active,
+    bool danger = false,
+    required VoidCallback onPressed,
+  }) => active
+      ? (danger
+            ? ShadButton.destructive(
+                size: ShadButtonSize.sm,
+                onPressed: onPressed,
+                child: Text(label),
+              )
+            : ShadButton(
+                size: ShadButtonSize.sm,
+                onPressed: onPressed,
+                child: Text(label),
+              ))
+      : ShadButton.outline(
+          size: ShadButtonSize.sm,
+          onPressed: onPressed,
+          child: Text(label),
+        );
+
   Widget _reading(BuildContext context, String label, String value) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -328,16 +417,21 @@ class ConsolePage extends StatelessWidget {
     ],
   );
 
-  Widget _task(BuildContext context, DriveTask? task) {
+  Widget _task(BuildContext context, TerminalConfig terminal, DriveTask? task) {
     final c = controller;
+    final phase = task == null
+        ? TaskPhase.stopped
+        : (c.taskRuntimes[task.id]?.phase ?? TaskPhase.stopped);
+    final busy = phase == TaskPhase.running || phase == TaskPhase.paused;
     return SimPanel(
-      title: tr('sim.current_task'),
-      child: task == null
+      title: tr('sim.route_playback'),
+      trailing: task == null ? null : TaskStatus(controller: c, task: task),
+      child: c.routes.isEmpty
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr('sim.no_assigned_task'),
+                  tr('sim.no_routes'),
                   style: context.textTheme.bodyMedium,
                 ),
                 SizedBox(height: SimSpace.xs),
@@ -349,55 +443,97 @@ class ConsolePage extends StatelessWidget {
                 ),
                 SizedBox(height: SimSpace.ms),
                 SimButton(
-                  label: tr('sim.manage_tasks'),
-                  onPressed: () => onNavigate(3),
+                  key: const ValueKey('console-create-route'),
+                  label: tr('sim.create_route'),
+                  icon: Icons.add,
+                  onPressed: () => showRouteEditor(context, c),
                 ),
               ],
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        task.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.textTheme.titleSmall,
+                SimSelect<String>(
+                  key: ValueKey('console-route-select-${terminal.id}'),
+                  label: tr('sim.route'),
+                  compact: true,
+                  value: task?.routeId ?? '',
+                  items: [
+                    SimOption(
+                      value: '',
+                      child: Text(tr('sim.no_route_selected')),
+                    ),
+                    ...c.routes.map(
+                      (r) => SimOption(
+                        value: r.id,
+                        child: Text(
+                          '${r.name} (${r.distanceKm.toStringAsFixed(1)} km)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                    TaskStatus(controller: c, task: task),
                   ],
+                  onChanged: busy
+                      ? null
+                      : (value) => simRun(
+                          context,
+                          () => c.assignRouteToTerminal(
+                            terminal.id,
+                            value == '' ? null : value,
+                          ),
+                        ),
                 ),
-                SizedBox(height: SimSpace.xs),
-                Text(
-                  c.route(task.routeId).name,
-                  style: context.textTheme.bodySmall,
-                ),
-                SizedBox(height: SimSpace.ms),
-                ShadProgress(
-                  minHeight: 3,
-                  value: c.taskRuntimes[task.id]?.player.progress ?? 0,
-                ),
-                SizedBox(height: SimSpace.ms),
-                Text(
-                  tr(
-                    'sim.task_progress',
-                    namedArgs: {
-                      'percent':
-                          ((c.taskRuntimes[task.id]?.player.progress ?? 0) *
-                                  100)
-                              .toStringAsFixed(1),
-                      'distance':
-                          (c.taskRuntimes[task.id]?.player.travelledKm ?? 0)
-                              .toStringAsFixed(2),
-                    },
+                if (task != null) ...[
+                  SizedBox(height: SimSpace.ms),
+                  ShadSwitch(
+                    key: ValueKey('console-route-loop-${task.id}'),
+                    value: task.loop,
+                    enabled: !busy,
+                    label: Text(
+                      tr('sim.loop'),
+                      style: context.textTheme.bodySmall,
+                    ),
+                    onChanged: (value) => simRun(
+                      context,
+                      () => c.assignRouteToTerminal(
+                        terminal.id,
+                        task.routeId,
+                        loop: value,
+                      ),
+                    ),
                   ),
-                  style: simNumberStyle(context),
-                ),
-                SizedBox(height: SimSpace.ms),
-                TaskControls(controller: c, task: task),
+                  SizedBox(height: SimSpace.ms),
+                  ShadProgress(
+                    minHeight: 3,
+                    value: c.taskRuntimes[task.id]?.player.progress ?? 0,
+                  ),
+                  SizedBox(height: SimSpace.ms),
+                  Text(
+                    tr(
+                      'sim.task_progress',
+                      namedArgs: {
+                        'percent':
+                            ((c.taskRuntimes[task.id]?.player.progress ?? 0) *
+                                    100)
+                                .toStringAsFixed(1),
+                        'distance':
+                            (c.taskRuntimes[task.id]?.player.travelledKm ?? 0)
+                                .toStringAsFixed(2),
+                      },
+                    ),
+                    style: simNumberStyle(context),
+                  ),
+                  SizedBox(height: SimSpace.ms),
+                  TaskControls(controller: c, task: task),
+                ] else ...[
+                  SizedBox(height: SimSpace.ms),
+                  Text(
+                    tr('sim.select_route_to_play'),
+                    style: context.textTheme.bodySmall?.copyWith(
+                      color: context.colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ],
             ),
     );
@@ -406,7 +542,7 @@ class ConsolePage extends StatelessWidget {
   Widget _logs(BuildContext context, List<ProtocolLog> logs) => SimPanel(
     title: tr('sim.latest_logs'),
     trailing: SimTextButton(
-      onPressed: () => onNavigate(4),
+      onPressed: () => onNavigate(3),
       child: Text(tr('sim.view_all')),
     ),
     child: logs.isEmpty

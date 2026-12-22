@@ -25,6 +25,7 @@ class RoutePreview extends ConsumerStatefulWidget {
     this.thumbnail = false,
     this.showFooterDetails = true,
     this.showGrid = true,
+    this.fullBleed = false,
   });
   final DriveRoute? route;
   final LocationFix? location;
@@ -32,6 +33,7 @@ class RoutePreview extends ConsumerStatefulWidget {
   final bool thumbnail;
   final bool showFooterDetails;
   final bool showGrid;
+  final bool fullBleed;
 
   @override
   ConsumerState<RoutePreview> createState() => _RoutePreviewState();
@@ -77,24 +79,28 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
       ...?widget.route?.points,
       if (widget.location != null) widget.location!,
     ];
+    final mapBody = points.isEmpty
+        ? ColoredBox(
+            color: context.colors.surfaceContainerLow,
+            child: Center(
+              child: Text(
+                tr('sim.no_coordinates'),
+                style: context.textTheme.bodySmall,
+              ),
+            ),
+          )
+        : online
+        ? _tiles(context, points, source)
+        : _plot(context, points);
+    if (widget.fullBleed) {
+      return ClipRRect(
+        borderRadius: AppBorders.card,
+        child: SizedBox.expand(child: mapBody),
+      );
+    }
     final preview = ClipRRect(
       borderRadius: AppBorders.input,
-      child: SizedBox(
-        height: widget.height,
-        child: points.isEmpty
-            ? ColoredBox(
-                color: context.colors.surfaceContainerLow,
-                child: Center(
-                  child: Text(
-                    tr('sim.no_coordinates'),
-                    style: context.textTheme.bodySmall,
-                  ),
-                ),
-              )
-            : online
-            ? _tiles(context, points, source)
-            : _plot(context, points),
-      ),
+      child: SizedBox(height: widget.height, child: mapBody),
     );
     if (widget.thumbnail) return IgnorePointer(child: preview);
 
@@ -132,26 +138,23 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                online
-                    ? tr(
-                        'sim.map_online',
-                        namedArgs: {
-                          'provider': tr(
-                            'sim.basemap_provider.${settings.provider.name}',
-                          ),
-                          'coordinates': source.coordinates,
-                        },
-                      )
-                    : tr('sim.map_offline'),
-                style: context.textTheme.labelMedium,
-              ),
-            ),
-            SizedBox(width: SimSpace.ms),
-            ShadTooltip(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final statusText = Text(
+              online
+                  ? tr(
+                      'sim.map_online',
+                      namedArgs: {
+                        'provider': tr(
+                          'sim.basemap_provider.${settings.provider.name}',
+                        ),
+                        'coordinates': source.coordinates,
+                      },
+                    )
+                  : tr('sim.map_offline'),
+              style: context.textTheme.labelMedium,
+            );
+            final toggle = ShadTooltip(
               builder: (_) => Text(tr('sim.map_online_hint')),
               child: ShadSwitch(
                 key: const ValueKey('preview-basemap-enabled'),
@@ -167,8 +170,24 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
                       .setBasemap(settings.copyWith(enabled: value)),
                 ),
               ),
-            ),
-          ],
+            );
+            if (constraints.maxWidth < 360) {
+              return Wrap(
+                spacing: SimSpace.ms,
+                runSpacing: SimSpace.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [statusText, toggle],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: statusText),
+                SizedBox(width: SimSpace.ms),
+                toggle,
+              ],
+            );
+          },
         ),
         SizedBox(height: SimSpace.sm),
         if (settings.enabled && settings.configurationKey != null) ...[
@@ -312,6 +331,7 @@ class _RoutePreviewState extends ConsumerState<RoutePreview> {
                 point: project(point),
                 width: 24,
                 height: 24,
+                alignment: Alignment.topCenter,
                 child: Icon(
                   Icons.location_on,
                   color: context.colors.primary,

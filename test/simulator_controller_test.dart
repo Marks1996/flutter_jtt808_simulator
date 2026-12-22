@@ -151,17 +151,83 @@ void main() {
           routeId: 'r',
         ),
       );
-      await expectLater(controller.deleteRoute('r'), throwsFormatException);
-      await expectLater(
-        controller.deleteTerminal('one'),
-        throwsFormatException,
-      );
-      await controller.deleteTask('task');
+      // 已停止的关联任务在删除路线/终端时自动清理，避免管理负担。
       await controller.deleteRoute('r');
-      await controller.deleteTerminal('one');
-      expect(repository.data.tasks, isEmpty);
-      expect(repository.data.terminals, isEmpty);
       expect(repository.data.routes, isEmpty);
+      expect(repository.data.tasks, isEmpty);
+      await controller.deleteTerminal('one');
+      expect(repository.data.terminals, isEmpty);
+    },
+  );
+
+  test(
+    'quick setup, route assignment and terminal cloning simplify workflows',
+    () async {
+      await controller.load();
+      final sample = await controller.quickSetupSample(
+        routeName: 'Sample Route',
+      );
+      expect(controller.terminals, hasLength(1));
+      expect(controller.routes, hasLength(1));
+      expect(controller.tasks, hasLength(1));
+      expect(controller.tasks.first.terminalId, sample.id);
+
+      final cloned = await controller.cloneTerminal(sample.id);
+      expect(controller.terminals, hasLength(2));
+      expect(cloned.phone, isNot(sample.phone));
+      expect(cloned.host, sample.host);
+      expect(cloned.port, sample.port);
+
+      final assigned = await controller.assignRouteToTerminal(
+        cloned.id,
+        controller.routes.first.id,
+        loop: true,
+      );
+      expect(assigned, isNotNull);
+      expect(assigned!.loop, isTrue);
+      expect(
+        await controller.assignRouteToTerminal(cloned.id, null),
+        isNull,
+      );
+
+      // 校验单车一键发起行程、批量模板压测与实时报警/状态位切换
+      expect(
+        SimulatorController.formatBatchPattern('京A%05d', 7),
+        '京A00007',
+      );
+      expect(
+        SimulatorController.formatBatchPattern('013800%06d', 12),
+        '013800000012',
+      );
+      final trip = await controller.startTrip(
+        routeId: controller.routes.first.id,
+        plate: '京B88888',
+        terminalIdCode: 'B000001',
+        phone: '13900139000', // 11 位自动左补 0 成 12 位
+        host: '127.0.0.1',
+        port: 7100,
+        initialMileage: 12.5,
+        autoStart: false,
+      );
+      expect(controller.terminal(trip.terminalId).phone, '013900139000');
+      expect(controller.runtime(trip.terminalId).location.mileage, 12.5);
+
+      await controller.toggleAlarmBit(trip.terminalId, 1);
+      expect(controller.runtime(trip.terminalId).location.alarm & 2, 2);
+      await controller.toggleStatusBit(trip.terminalId, 0);
+      expect(controller.runtime(trip.terminalId).location.status & 1, 0);
+
+      final batch = await controller.startBatchTrips(
+        routeIds: const [],
+        count: 5,
+        platePattern: '沪A%05d',
+        terminalIdPattern: 'S%06d',
+        phonePattern: '013700%06d',
+        host: '127.0.0.1',
+        port: 7100,
+        autoStart: false,
+      );
+      expect(batch, hasLength(5));
     },
   );
   test('invalid import is atomic; valid import never starts tasks', () async {

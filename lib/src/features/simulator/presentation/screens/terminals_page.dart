@@ -62,9 +62,7 @@ class TerminalsPage extends StatelessWidget {
           SimPanel(
             padding: false,
             child: LayoutBuilder(
-              builder: (context, constraints) =>
-                  DesktopWindowService.isSupported ||
-                      constraints.maxWidth >= 960
+              builder: (context, constraints) => constraints.maxWidth >= 960
                   ? _table(context)
                   : Column(
                       children: [
@@ -183,7 +181,7 @@ class TerminalsPage extends StatelessWidget {
       SizedBox(width: 104, child: traffic),
       const SizedBox(width: 16),
       SizedBox(
-        width: DesktopWindowService.isSupported ? 216 : 248,
+        width: DesktopWindowService.isSupported ? 252 : 284,
         child: actions,
       ),
     ],
@@ -194,7 +192,10 @@ class TerminalsPage extends StatelessWidget {
     final identity = '${terminal.phone} · ${terminal.host}:${terminal.port}';
     return Container(
       constraints: const BoxConstraints(minHeight: 64),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: EdgeInsets.symmetric(
+        horizontal: SimSpace.md,
+        vertical: SimSpace.ms,
+      ),
       decoration: BoxDecoration(
         border: terminal.id == controller.terminals.first.id
             ? null
@@ -203,47 +204,54 @@ class TerminalsPage extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            child: InkWell(
+              borderRadius: AppBorders.input,
+              onTap: () => onOpenTerminal(terminal.id),
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: SimSpace.xs),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        terminal.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SimPhase(runtime.phase),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ShadTooltip(
-                        builder: (_) => Text(identity),
-                        child: Text(
-                          identity,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.textTheme.bodySmall?.copyWith(
-                            color: context.colors.onSurfaceVariant,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            terminal.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        SimPhase(runtime.phase),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    _traffic(context, terminal.id),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ShadTooltip(
+                            builder: (_) => Text(identity),
+                            child: Text(
+                              identity,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.textTheme.bodySmall?.copyWith(
+                                color: context.colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _traffic(context, terminal.id),
+                      ],
+                    ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -301,6 +309,15 @@ class TerminalsPage extends StatelessWidget {
           icon: const Icon(Icons.open_in_new, size: 18),
         ),
         SimIconButton(
+          key: ValueKey('clone-terminal-${terminal.id}'),
+          tooltip: tr('sim.clone_terminal'),
+          onPressed: () => simRun(
+            context,
+            () => controller.cloneTerminal(terminal.id),
+          ),
+          icon: const Icon(Icons.copy_outlined, size: 18),
+        ),
+        SimIconButton(
           tooltip: tr(
             runtime.busy
                 ? 'sim.errors.disconnect_before_edit'
@@ -345,6 +362,13 @@ class TerminalsPage extends StatelessWidget {
             ShadContextMenuItem(
               onPressed: () => onOpenTerminal(terminal.id),
               child: Text(tr('sim.open_console')),
+            ),
+            ShadContextMenuItem(
+              onPressed: () => simRun(
+                context,
+                () => controller.cloneTerminal(terminal.id),
+              ),
+              child: Text(tr('sim.clone_terminal')),
             ),
             ShadContextMenuItem(
               enabled: !busy,

@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 import '../providers/simulator_provider.dart';
 import 'sim_ui.dart';
 
-Future<void> showTerminalEditor(
+Future<TerminalConfig?> showTerminalEditor(
   BuildContext context,
   SimulatorController controller, [
   TerminalConfig? terminal,
-]) => showShadDialog<void>(
+]) => showShadDialog<TerminalConfig>(
   context: context,
   builder: (_) => TerminalEditor(controller: controller, terminal: terminal),
 );
@@ -35,7 +35,7 @@ class _TerminalEditorState extends State<TerminalEditor> {
   @override
   void initState() {
     super.initState();
-    _initial = widget.terminal ?? TerminalConfig(id: widget.controller.newId());
+    _initial = widget.terminal ?? _defaultTerminal();
     _fields = {
       for (final entry in _initial.toJson().entries)
         if (entry.value is String || entry.value is int)
@@ -46,6 +46,29 @@ class _TerminalEditorState extends State<TerminalEditor> {
     };
     _plateColor = _initial.plateColor;
     _autoReconnect = _initial.autoReconnect;
+  }
+
+  /// 新建终端时自动递增默认手机号、名称与终端编号，避免和已有终端冲突。
+  TerminalConfig _defaultTerminal() {
+    final existing = widget.controller.terminals;
+    final phones = existing.map((t) => t.phone).toSet();
+    var phoneNum = 13800138000;
+    String phone;
+    do {
+      phone = phoneNum.toString().padLeft(12, '0');
+      phoneNum++;
+    } while (phones.contains(phone));
+    final seq = existing.length + 1;
+    final last = existing.lastOrNull;
+    return TerminalConfig(
+      id: widget.controller.newId(),
+      name: 'JT808-${seq.toString().padLeft(3, '0')}',
+      host: last?.host ?? '127.0.0.1',
+      port: last?.port ?? 7100,
+      phone: phone,
+      terminalId: seq.toString().padLeft(7, '0'),
+      plate: 'TEST${seq.toString().padLeft(3, '0')}',
+    );
   }
 
   @override
@@ -88,7 +111,7 @@ class _TerminalEditorState extends State<TerminalEditor> {
         autoReconnect: _autoReconnect,
       );
       await widget.controller.saveTerminal(config);
-      if (mounted) Navigator.pop(context);
+      if (mounted) Navigator.pop(context, config);
     } catch (error) {
       if (mounted) {
         setState(
@@ -218,109 +241,137 @@ class _TerminalEditorState extends State<TerminalEditor> {
                           validator: (v) => simIntRange(v, 1, 65535),
                         ),
                       ]),
-                      _section('terminal_registration', [
-                        _field(
-                          'province',
-                          numeric: true,
-                          validator: (v) => simIntRange(v, 0, 65535),
+                      SimExpansion(
+                        key: const ValueKey('terminal-advanced-section'),
+                        tilePadding: EdgeInsets.zero,
+                        childrenPadding: EdgeInsets.only(top: SimSpace.md),
+                        title: Text(
+                          tr('sim.terminal_advanced'),
+                          style: context.textTheme.titleSmall,
                         ),
-                        _field(
-                          'city',
-                          numeric: true,
-                          validator: (v) => simIntRange(v, 0, 65535),
+                        subtitle: Text(
+                          tr(
+                            'sim.terminal_advanced_summary',
+                            namedArgs: {
+                              'plate': _fields['plate']!.text,
+                              'heartbeat': _fields['heartbeatSeconds']!.text,
+                              'interval':
+                                  _fields['locationIntervalSeconds']!.text,
+                            },
+                          ),
+                          style: context.textTheme.bodySmall?.copyWith(
+                            color: context.colors.onSurfaceVariant,
+                          ),
                         ),
-                        _field(
-                          'manufacturer',
-                          validator: (v) =>
-                              RegExp(r'^[A-Z0-9]{1,5}$').hasMatch(v ?? '')
-                              ? null
-                              : tr('sim.identity_manufacturer_hint'),
-                        ),
-                        _field(
-                          'model',
-                          validator: (v) =>
-                              RegExp(r'^[\x20-\x7E]{1,20}$').hasMatch(v ?? '')
-                              ? null
-                              : tr('sim.identity_model_hint'),
-                        ),
-                        _field(
-                          'terminalId',
-                          validator: (v) =>
-                              RegExp(r'^[A-Z0-9]{1,7}$').hasMatch(v ?? '')
-                              ? null
-                              : tr('sim.identity_terminal_hint'),
-                        ),
-                        _field('plate'),
-                        SimSelect<int>(
-                          label: tr('sim.field.plateColor'),
-                          value: _plateColor,
-                          items: [
-                            for (final color in [0, 1, 2, 3, 4, 9])
-                              SimOption(
-                                value: color,
-                                child: Text(tr('sim.plate_color.$color')),
+                        children: [
+                          _section('terminal_registration', [
+                            _field(
+                              'province',
+                              numeric: true,
+                              validator: (v) => simIntRange(v, 0, 65535),
+                            ),
+                            _field(
+                              'city',
+                              numeric: true,
+                              validator: (v) => simIntRange(v, 0, 65535),
+                            ),
+                            _field(
+                              'manufacturer',
+                              validator: (v) =>
+                                  RegExp(r'^[A-Z0-9]{1,5}$').hasMatch(v ?? '')
+                                  ? null
+                                  : tr('sim.identity_manufacturer_hint'),
+                            ),
+                            _field(
+                              'model',
+                              validator: (v) =>
+                                  RegExp(
+                                    r'^[\x20-\x7E]{1,20}$',
+                                  ).hasMatch(v ?? '')
+                                  ? null
+                                  : tr('sim.identity_model_hint'),
+                            ),
+                            _field(
+                              'terminalId',
+                              validator: (v) =>
+                                  RegExp(r'^[A-Z0-9]{1,7}$').hasMatch(v ?? '')
+                                  ? null
+                                  : tr('sim.identity_terminal_hint'),
+                            ),
+                            _field('plate'),
+                            SimSelect<int>(
+                              label: tr('sim.field.plateColor'),
+                              value: _plateColor,
+                              items: [
+                                for (final color in [0, 1, 2, 3, 4, 9])
+                                  SimOption(
+                                    value: color,
+                                    child: Text(tr('sim.plate_color.$color')),
+                                  ),
+                              ],
+                              onChanged: _save.isLoading
+                                  ? null
+                                  : (value) =>
+                                        setState(() => _plateColor = value!),
+                            ),
+                          ]),
+                          Text(
+                            tr('sim.terminal_auth'),
+                            style: context.textTheme.titleSmall,
+                          ),
+                          SizedBox(height: SimSpace.md),
+                          SimField(
+                            key: const ValueKey('terminal-authCode'),
+                            label: tr('sim.field.authCode'),
+                            controller: _fields['authCode']!,
+                            obscure: !_showAuth,
+                            enabled: !_save.isLoading,
+                            helper: tr('sim.auth_hint'),
+                            suffix: SimIconButton(
+                              tooltip: tr(
+                                _showAuth ? 'sim.hide_auth' : 'sim.show_auth',
                               ),
-                          ],
-                          onChanged: _save.isLoading
-                              ? null
-                              : (value) => setState(() => _plateColor = value!),
-                        ),
-                      ]),
-                      Text(
-                        tr('sim.terminal_auth'),
-                        style: context.textTheme.titleSmall,
-                      ),
-                      SizedBox(height: SimSpace.md),
-                      SimField(
-                        key: const ValueKey('terminal-authCode'),
-                        label: tr('sim.field.authCode'),
-                        controller: _fields['authCode']!,
-                        obscure: !_showAuth,
-                        enabled: !_save.isLoading,
-                        helper: tr('sim.auth_hint'),
-                        suffix: SimIconButton(
-                          tooltip: tr(
-                            _showAuth ? 'sim.hide_auth' : 'sim.show_auth',
+                              onPressed: () =>
+                                  setState(() => _showAuth = !_showAuth),
+                              icon: Icon(
+                                _showAuth
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 18,
+                              ),
+                            ),
                           ),
-                          onPressed: () =>
-                              setState(() => _showAuth = !_showAuth),
-                          icon: Icon(
-                            _showAuth
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                            size: 18,
+                          SizedBox(height: SimSpace.lg),
+                          _section('terminal_intervals', [
+                            _field(
+                              'heartbeatSeconds',
+                              numeric: true,
+                              validator: (v) => simIntRange(v, 1, 3600),
+                            ),
+                            _field(
+                              'locationIntervalSeconds',
+                              numeric: true,
+                              validator: (v) => simIntRange(v, 1, 3600),
+                            ),
+                          ]),
+                          ShadSwitch(
+                            value: _autoReconnect,
+                            enabled: !_save.isLoading,
+                            label: Text(
+                              tr('sim.field.autoReconnect'),
+                              style: context.textTheme.bodyMedium,
+                            ),
+                            sublabel: Text(
+                              tr('sim.auto_reconnect_hint'),
+                              style: context.textTheme.bodySmall,
+                            ),
+                            onChanged: (value) =>
+                                setState(() => _autoReconnect = value),
                           ),
-                        ),
+                          SizedBox(height: SimSpace.md),
+                          SimKeyValue(tr('sim.workspace_id'), _initial.id),
+                        ],
                       ),
-                      SizedBox(height: SimSpace.lg),
-                      _section('terminal_intervals', [
-                        _field(
-                          'heartbeatSeconds',
-                          numeric: true,
-                          validator: (v) => simIntRange(v, 1, 3600),
-                        ),
-                        _field(
-                          'locationIntervalSeconds',
-                          numeric: true,
-                          validator: (v) => simIntRange(v, 1, 3600),
-                        ),
-                      ]),
-                      ShadSwitch(
-                        value: _autoReconnect,
-                        enabled: !_save.isLoading,
-                        label: Text(
-                          tr('sim.field.autoReconnect'),
-                          style: context.textTheme.bodyMedium,
-                        ),
-                        sublabel: Text(
-                          tr('sim.auto_reconnect_hint'),
-                          style: context.textTheme.bodySmall,
-                        ),
-                        onChanged: (value) =>
-                            setState(() => _autoReconnect = value),
-                      ),
-                      SizedBox(height: SimSpace.md),
-                      SimKeyValue(tr('sim.workspace_id'), _initial.id),
                     ],
                   ),
                 ),

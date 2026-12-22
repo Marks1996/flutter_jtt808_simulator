@@ -151,21 +151,37 @@ class _DetailValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(vertical: SimSpace.xs),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 112,
-          child: Text(
-            label,
-            style: context.textTheme.bodySmall?.copyWith(
-              color: context.colors.onSurfaceVariant,
-            ),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final labelWidget = Text(
+          label,
+          style: context.textTheme.bodySmall?.copyWith(
+            color: context.colors.onSurfaceVariant,
           ),
-        ),
-        SizedBox(width: SimSpace.md),
-        Expanded(child: SelectableText(value, style: simNumberStyle(context))),
-      ],
+        );
+        final valueWidget = SelectableText(
+          value,
+          style: simNumberStyle(context),
+        );
+        if (constraints.maxWidth < 320) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              labelWidget,
+              SizedBox(height: SimSpace.xs),
+              valueWidget,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 112, child: labelWidget),
+            SizedBox(width: SimSpace.md),
+            Expanded(child: valueWidget),
+          ],
+        );
+      },
     ),
   );
 }
